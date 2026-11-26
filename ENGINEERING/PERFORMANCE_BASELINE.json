@@ -1,0 +1,197 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "Quiet Trigger by VAYRO (vayro-quiet-trigger)",
+  "baselinePhase": "Phase 0 — Governance & Baseline Establishment",
+  "evaluatedCommit": "fbab544419281d891b8226385a611e53f1662bbb",
+  "capturedAt": "2026-11-26T12:04:11+03:30",
+  "measurementEnvironment": {
+    "os": "Windows win32 x64",
+    "powershellVersion": "5.1.19041.1682",
+    "nodeVersion": "v26.12.1",
+    "npmVersion": "12.2.3",
+    "installedPhotoshopDetected": "Adobe Photoshop 2025 (ProductVersion 26.8)",
+    "classification": "VERIFIED"
+  },
+  "artifactFootprintBaseline": {
+    "classification": "VERIFIED",
+    "files": {
+      "distSetupExeBytes": 24931290,
+      "distCcxBytes": 76092,
+      "headBuildVerifySetupExeBytes": 24930518,
+      "headBuildVerifyCcxBytes": 77674,
+      "compiledQuietTriggerHelperExeBytes": 43520,
+      "stagedPortableNodeExeBytes": 93381448,
+      "stagedPortableNodeVersion": "24.20.0",
+      "floatingPalettePowerShellScriptBytes": 117138,
+      "floatingPalettePowerShellLines": 2220,
+      "uxpStylesheetBytes": 25304
+    }
+  },
+  "executedBenchmarks": {
+    "classification": "VERIFIED",
+    "automatedTestSuite": {
+      "command": "npm test",
+      "totalTests": 28,
+      "passed": 28,
+      "failed": 0,
+      "totalDurationMs": 140.3889
+    },
+    "secretScanSuite": {
+      "command": "npm run security:scan",
+      "gitHistoryScanMs": 1140,
+      "workingTreeScanMs": 88.6,
+      "leaksFound": 0
+    },
+    "registryAndSearchIndexInit98Commands": {
+      "samples": 200,
+      "minMs": 0.3438,
+      "medianMs": 0.3705,
+      "p95Ms": 0.6142,
+      "p99Ms": 0.7997,
+      "maxMs": 0.8748,
+      "meanMs": 0.4129
+    },
+    "inMemorySearchQueries60Limit": {
+      "<empty>": {
+        "samples": 1000,
+        "minMs": 0.0391,
+        "medianMs": 0.0414,
+        "p95Ms": 0.0556,
+        "p99Ms": 0.0754,
+        "maxMs": 6.1222,
+        "meanMs": 0.0499
+      },
+      "blur": {
+        "samples": 1000,
+        "minMs": 0.0349,
+        "medianMs": 0.0552,
+        "p95Ms": 0.1064,
+        "p99Ms": 0.204,
+        "maxMs": 0.3605,
+        "meanMs": 0.0599
+      },
+      "gaussian blur": {
+        "samples": 1000,
+        "minMs": 0.0562,
+        "medianMs": 0.0592,
+        "p95Ms": 0.0961,
+        "p99Ms": 0.1503,
+        "maxMs": 0.3751,
+        "meanMs": 0.0684
+      },
+      "gblr": {
+        "samples": 1000,
+        "minMs": 0.0354,
+        "medianMs": 0.0412,
+        "p95Ms": 0.0729,
+        "p99Ms": 0.1397,
+        "maxMs": 0.3118,
+        "meanMs": 0.0477
+      },
+      "usm": {
+        "samples": 1000,
+        "minMs": 0.0371,
+        "medianMs": 0.0425,
+        "p95Ms": 0.0813,
+        "p99Ms": 0.1094,
+        "maxMs": 0.3346,
+        "meanMs": 0.0506
+      },
+      "بلور": {
+        "samples": 1000,
+        "minMs": 0.0721,
+        "medianMs": 0.076,
+        "p95Ms": 0.1473,
+        "p99Ms": 0.229,
+        "maxMs": 0.3786,
+        "meanMs": 0.0892
+      },
+      "سیاه و سفید": {
+        "samples": 1000,
+        "minMs": 0.1333,
+        "medianMs": 0.1368,
+        "p95Ms": 0.1764,
+        "p99Ms": 0.233,
+        "maxMs": 0.3969,
+        "meanMs": 0.1433
+      },
+      "export png": {
+        "samples": 1000,
+        "minMs": 0.0717,
+        "medianMs": 0.076,
+        "p95Ms": 0.1225,
+        "p99Ms": 0.1876,
+        "maxMs": 0.4522,
+        "meanMs": 0.0858
+      }
+    },
+    "themeComputeCssVariables": {
+      "samples": 1000,
+      "minMs": 0.0038,
+      "medianMs": 0.0055,
+      "p95Ms": 0.0105,
+      "p99Ms": 0.0226,
+      "maxMs": 0.476,
+      "meanMs": 0.0067
+    },
+    "bridgeLoopbackHttpRoundTrip": {
+      "getHealth": {
+        "samples": 100,
+        "minMs": 0.1405,
+        "medianMs": 0.1721,
+        "p95Ms": 0.2636,
+        "p99Ms": 0.3715,
+        "maxMs": 0.3715,
+        "meanMs": 0.1842
+      },
+      "getCatalog": {
+        "samples": 100,
+        "minMs": 0.1253,
+        "medianMs": 0.1402,
+        "p95Ms": 0.1878,
+        "p99Ms": 0.6237,
+        "maxMs": 0.6237,
+        "meanMs": 0.1525
+      }
+    },
+    "nodeHarnessMemorySample": {
+      "rssBytes": 71385088,
+      "heapUsedBytes": 13566224
+    }
+  },
+  "pendingInteractiveBenchmarks": [
+    {
+      "metric": "floatingPaletteSummonLatencyMs",
+      "description": "Wall-clock time from Win32 WM_HOTKEY dispatch to WPF Window ContentRendered and focused SearchBox",
+      "classification": "NOT EXECUTED",
+      "structuralMechanismStatus": "VERIFIED (cold-spawns powershell.exe + Add-Type C# compile + 3 blocking HTTP calls per invocation — PERF-001)",
+      "targetSloP95Ms": 50
+    },
+    {
+      "metric": "uxpArrowKeySelectionUpdateMs",
+      "description": "DOM update duration on 30 Hz ArrowDown key-repeat inside Photoshop UXP panel",
+      "classification": "NOT EXECUTED",
+      "structuralMechanismStatus": "VERIFIED (rebuilds 60 innerHTML rows + 120 listeners per keypress — PERF-002)",
+      "targetSloP95Ms": 4
+    },
+    {
+      "metric": "companionIdleResidentWorkingSetBytes",
+      "description": "Combined private working set of QuietTriggerHelper.exe + supervised runtime across 1 hour idle and 100 summons",
+      "classification": "NOT EXECUTED",
+      "targetSloMaxBytes": 52428800
+    },
+    {
+      "metric": "photoshopLiveCommandDispatchMs",
+      "description": "End-to-end WebSocket execute -> core.executeAsModal completion inside Adobe Photoshop 26.8",
+      "classification": "NOT EXECUTED",
+      "targetSloP95Ms": 80
+    }
+  ],
+  "engineeringBudgets": {
+    "inMemorySearchP95MaxMs": 1.0,
+    "uxpInputDebounceMs": 25,
+    "photoshopContextDebounceMs": 60,
+    "warmPaletteSummonTargetP95Ms": 50,
+    "phase6InstallerTargetMaxBytes": 2621440
+  }
+}

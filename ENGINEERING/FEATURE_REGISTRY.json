@@ -1,0 +1,2058 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "Quiet Trigger by VAYRO (vayro-quiet-trigger)",
+  "version": "2.1.0",
+  "evaluatedCommit": "fbab544419281d891b8226385a611e53f1662bbb",
+  "generatedAt": "2026-11-26T12:15:00+03:30",
+  "protectedIdentifiers": {
+    "uxpPluginId": "com.zau.photoshop.console",
+    "uxpPanelId": "zauConsolePanel",
+    "uxpStateFile": "zau-console-state.json",
+    "companionDataDir": "%LOCALAPPDATA%\\VAYRO\\Quiet Trigger",
+    "bridgeHost": "127.0.0.1",
+    "bridgePort": 47821
+  },
+  "summary": {
+    "subsystemsCount": 14,
+    "categories": [
+      "Tools",
+      "Filters",
+      "Adjustments",
+      "Layers",
+      "Selections",
+      "Document",
+      "View",
+      "Export"
+    ],
+    "totalCommands": 98,
+    "destructiveCommandsCount": 6,
+    "inputRequiredCommandsCount": 1,
+    "builtInThemePresets": [
+      "aurora",
+      "ember",
+      "crimson",
+      "arctic",
+      "emerald",
+      "monochrome"
+    ],
+    "persianQueryAliasCount": 33
+  },
+  "subsystems": [
+    {
+      "id": "SUB-01",
+      "name": "UXP Background & Panel Lifecycle",
+      "files": [
+        "photoshop-plugin/manifest.json",
+        "photoshop-plugin/index.js",
+        "photoshop-plugin/src/core/psEnv.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "partial (psEnv mocked; index.js lifecycle untested — TEST-001)",
+      "knownIssues": [
+        "BUG-002",
+        "BUG-003",
+        "BUG-009",
+        "PACK-001"
+      ]
+    },
+    {
+      "id": "SUB-02",
+      "name": "Photoshop Command Registry (98 Commands / 8 Categories)",
+      "files": [
+        "photoshop-plugin/src/commands/index.js",
+        "photoshop-plugin/src/commands/tools.js",
+        "photoshop-plugin/src/commands/filters.js",
+        "photoshop-plugin/src/commands/adjustments.js",
+        "photoshop-plugin/src/commands/layers.js",
+        "photoshop-plugin/src/commands/selections.js",
+        "photoshop-plugin/src/commands/document.js",
+        "photoshop-plugin/src/commands/view.js",
+        "photoshop-plugin/src/commands/export.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "covered (tests/unit/commandRegistry.test.js)",
+      "knownIssues": [
+        "BUG-010",
+        "DOM-001"
+      ]
+    },
+    {
+      "id": "SUB-03",
+      "name": "Modal Command Executor & Dialog Wrappers",
+      "files": [
+        "photoshop-plugin/src/core/commandExecutor.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "covered (tests/unit/commandExecutor.test.js)",
+      "knownIssues": [
+        "BUG-010",
+        "DEBT-004"
+      ]
+    },
+    {
+      "id": "SUB-04",
+      "name": "Event-Driven Photoshop Context Detector & Pre-Flight Evaluator",
+      "files": [
+        "photoshop-plugin/src/core/contextDetector.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "partial (evaluateCommandAvailability tested; subscribeContextChanges untested)",
+      "knownIssues": [
+        "BUG-010"
+      ]
+    },
+    {
+      "id": "SUB-05",
+      "name": "Bilingual English + Persian Fuzzy Search Engine",
+      "files": [
+        "photoshop-plugin/src/search/searchEngine.js",
+        "photoshop-plugin/src/search/persianAliases.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "covered (tests/unit/searchEngine.test.js — 10 tests)",
+      "knownIssues": [
+        "DEBT-001 (duplicated with behavioral drift in quiet-trigger-palette.ps1)"
+      ]
+    },
+    {
+      "id": "SUB-06",
+      "name": "VAYRO Aurora Design System & Shared Theme Schema",
+      "files": [
+        "photoshop-plugin/src/theme/themeSystem.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "covered (tests/unit/themeSystem.test.js — 4 tests)",
+      "knownIssues": [
+        "BUG-008",
+        "DEBT-001"
+      ]
+    },
+    {
+      "id": "SUB-07",
+      "name": "Persistent UXP Storage Manager",
+      "files": [
+        "photoshop-plugin/src/storage/storageManager.js"
+      ],
+      "status": "degraded (BUG-001 custom theme reload defect)",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "partial / false-positive on savedCustomThemes (tests/unit/storageManager.test.js)",
+      "knownIssues": [
+        "BUG-001",
+        "BUG-007",
+        "BUG-009",
+        "DEBT-004",
+        "TEST-001"
+      ]
+    },
+    {
+      "id": "SUB-08",
+      "name": "UXP Docked Console, Theme Studio & Settings UI",
+      "files": [
+        "photoshop-plugin/index.html",
+        "photoshop-plugin/styles.css",
+        "photoshop-plugin/src/ui/consoleUI.js",
+        "photoshop-plugin/src/ui/themeStudioUI.js",
+        "photoshop-plugin/src/ui/settingsUI.js",
+        "photoshop-plugin/src/ui/icons.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "none (0 UI unit/JSDOM tests — TEST-001)",
+      "knownIssues": [
+        "BUG-005",
+        "BUG-006",
+        "BUG-008",
+        "BUG-009",
+        "A11Y-002",
+        "UX-002",
+        "PERF-002"
+      ]
+    },
+    {
+      "id": "SUB-09",
+      "name": "UXP Loopback WebSocket Bridge Client",
+      "files": [
+        "photoshop-plugin/src/bridge/bridgeClient.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "none (raw socket used in bridgeServer.test.js instead of BridgeClient — TEST-001)",
+      "knownIssues": [
+        "BUG-009",
+        "SEC-001"
+      ]
+    },
+    {
+      "id": "SUB-10",
+      "name": "Local Loopback HTTP/WebSocket Bridge Server & ZAU 2.0 Migrator",
+      "files": [
+        "companion/bridge/bridge-server.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "covered (tests/integration/bridgeServer.test.js — 5 tests; missing negative security tests)",
+      "knownIssues": [
+        "SEC-001",
+        "BUG-007"
+      ]
+    },
+    {
+      "id": "SUB-11",
+      "name": "Native Windows System Tray, Bridge Supervisor & Global Hotkey Host",
+      "files": [
+        "companion/tray/QuietTriggerHelper.cs",
+        "scripts/build/build-helper.ps1"
+      ],
+      "status": "production (with supervisor & hotkey issues)",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "none (not compiled or tested in Linux CI — DEVOPS-002)",
+      "knownIssues": [
+        "BUG-004",
+        "ARCH-001",
+        "SEC-002",
+        "PERF-001"
+      ]
+    },
+    {
+      "id": "SUB-12",
+      "name": "Windows WPF Floating Command Palette & Theme Studio",
+      "files": [
+        "companion/windows-helper/quiet-trigger-palette.ps1"
+      ],
+      "status": "production (with destructive/input modal & cold-start issues)",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "AST syntax verified; 0 behavioral Pester tests (TEST-001)",
+      "knownIssues": [
+        "BUG-002",
+        "BUG-003",
+        "UX-001",
+        "UX-002",
+        "PERF-001",
+        "DEBT-001"
+      ]
+    },
+    {
+      "id": "SUB-13",
+      "name": "Single-File Inno Setup Installer & Adobe UPIA Upgrade/Uninstall Scripts",
+      "files": [
+        "installer/quiet-trigger.iss",
+        "installer/scripts/install-uxp-plugin.ps1",
+        "installer/scripts/uninstall-uxp-plugin.ps1",
+        "scripts/release/build-installer.ps1",
+        "scripts/build/build-ccx.js"
+      ],
+      "status": "production (shipped dist/ stale & unsigned)",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "CCX build tested in CI; installer/UPIA scripts untested in CI",
+      "knownIssues": [
+        "DEVOPS-001",
+        "SEC-NEW-01",
+        "INST-001",
+        "BUG-011",
+        "DEBT-002",
+        "PERF-002"
+      ]
+    },
+    {
+      "id": "SUB-14",
+      "name": "Official Bilingual Static Website (EN + Persian RTL)",
+      "files": [
+        "website/index.html",
+        "website/fa/index.html",
+        "website/assets/css/styles.css",
+        "website/assets/js/main.js"
+      ],
+      "status": "production",
+      "verificationStatus": "VERIFIED",
+      "automatedTestCoverage": "file-existence check in .github/workflows/pages.yml",
+      "knownIssues": [
+        "UX-003",
+        "DEBT-003"
+      ]
+    }
+  ],
+  "commands": [
+    {
+      "id": "tool.move",
+      "name": "Move Tool",
+      "category": "Tools",
+      "subcategory": "TRANSFORM",
+      "shortcut": "V",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.brush",
+      "name": "Brush Tool",
+      "category": "Tools",
+      "subcategory": "PAINT",
+      "shortcut": "B",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.cloneStamp",
+      "name": "Clone Stamp Tool",
+      "category": "Tools",
+      "subcategory": "RETOUCH",
+      "shortcut": "S",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.healingBrush",
+      "name": "Healing Brush Tool",
+      "category": "Tools",
+      "subcategory": "RETOUCH",
+      "shortcut": "J",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.spotHealingBrush",
+      "name": "Spot Healing Brush Tool",
+      "category": "Tools",
+      "subcategory": "RETOUCH",
+      "shortcut": "J",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.eraser",
+      "name": "Eraser Tool",
+      "category": "Tools",
+      "subcategory": "PAINT",
+      "shortcut": "E",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.gradient",
+      "name": "Gradient Tool",
+      "category": "Tools",
+      "subcategory": "FILL",
+      "shortcut": "G",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.paintBucket",
+      "name": "Paint Bucket Tool",
+      "category": "Tools",
+      "subcategory": "FILL",
+      "shortcut": "G",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.pen",
+      "name": "Pen Tool",
+      "category": "Tools",
+      "subcategory": "VECTOR",
+      "shortcut": "P",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.type",
+      "name": "Horizontal Type Tool",
+      "category": "Tools",
+      "subcategory": "TEXT",
+      "shortcut": "T",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.crop",
+      "name": "Crop Tool",
+      "category": "Tools",
+      "subcategory": "CANVAS",
+      "shortcut": "C",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.hand",
+      "name": "Hand Tool",
+      "category": "Tools",
+      "subcategory": "NAVIGATE",
+      "shortcut": "H",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.zoom",
+      "name": "Zoom Tool",
+      "category": "Tools",
+      "subcategory": "NAVIGATE",
+      "shortcut": "Z",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.marqueeRect",
+      "name": "Rectangular Marquee Tool",
+      "category": "Tools",
+      "subcategory": "SELECTION",
+      "shortcut": "M",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.marqueeEllip",
+      "name": "Elliptical Marquee Tool",
+      "category": "Tools",
+      "subcategory": "SELECTION",
+      "shortcut": "M",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.lasso",
+      "name": "Lasso Tool",
+      "category": "Tools",
+      "subcategory": "SELECTION",
+      "shortcut": "L",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.polygonalLasso",
+      "name": "Polygonal Lasso Tool",
+      "category": "Tools",
+      "subcategory": "SELECTION",
+      "shortcut": "L",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.quickSelection",
+      "name": "Quick Selection Tool",
+      "category": "Tools",
+      "subcategory": "SELECTION",
+      "shortcut": "W",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "tool.objectSelection",
+      "name": "Object Selection Tool",
+      "category": "Tools",
+      "subcategory": "SELECTION",
+      "shortcut": "W",
+      "executionMechanism": "batchPlay:selectTool",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.gaussianBlur",
+      "name": "Gaussian Blur",
+      "category": "Filters",
+      "subcategory": "BLUR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.motionBlur",
+      "name": "Motion Blur",
+      "category": "Filters",
+      "subcategory": "BLUR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.lensBlur",
+      "name": "Lens Blur",
+      "category": "Filters",
+      "subcategory": "BLUR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Manual GPU Workspace per docs/COMMAND_REFERENCE.md)",
+      "knownIssues": [
+        "HOST-LIMIT (launches full-screen GPU modal workspace requiring interactive OK/Cancel)"
+      ]
+    },
+    {
+      "id": "filter.surfaceBlur",
+      "name": "Surface Blur",
+      "category": "Filters",
+      "subcategory": "BLUR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.blurGalleryField",
+      "name": "Blur Gallery — Field Blur",
+      "category": "Filters",
+      "subcategory": "BLUR",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(2225)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Manual GPU Workspace per docs/COMMAND_REFERENCE.md)",
+      "knownIssues": [
+        "HOST-LIMIT (launches full-screen GPU modal workspace requiring interactive OK/Cancel)"
+      ]
+    },
+    {
+      "id": "filter.smartSharpen",
+      "name": "Smart Sharpen",
+      "category": "Filters",
+      "subcategory": "SHARPEN",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.unsharpMask",
+      "name": "Unsharp Mask",
+      "category": "Filters",
+      "subcategory": "SHARPEN",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.highPass",
+      "name": "High Pass",
+      "category": "Filters",
+      "subcategory": "OTHER",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.addNoise",
+      "name": "Add Noise",
+      "category": "Filters",
+      "subcategory": "NOISE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.reduceNoise",
+      "name": "Reduce Noise",
+      "category": "Filters",
+      "subcategory": "NOISE",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuByTitle('Reduce Noise...')",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-010 (performMenuByTitle('Reduce Noise...') depends on English Photoshop UI locale)"
+      ]
+    },
+    {
+      "id": "filter.median",
+      "name": "Median",
+      "category": "Filters",
+      "subcategory": "NOISE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.liquify",
+      "name": "Liquify",
+      "category": "Filters",
+      "subcategory": "DISTORT",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Manual GPU Workspace per docs/COMMAND_REFERENCE.md)",
+      "knownIssues": [
+        "HOST-LIMIT (launches full-screen GPU modal workspace requiring interactive OK/Cancel)"
+      ]
+    },
+    {
+      "id": "filter.cameraRaw",
+      "name": "Camera Raw Filter",
+      "category": "Filters",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Manual GPU Workspace per docs/COMMAND_REFERENCE.md)",
+      "knownIssues": [
+        "HOST-LIMIT (launches full-screen GPU modal workspace requiring interactive OK/Cancel)"
+      ]
+    },
+    {
+      "id": "filter.distortRipple",
+      "name": "Distort — Ripple",
+      "category": "Filters",
+      "subcategory": "DISTORT",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.distortTwirl",
+      "name": "Distort — Twirl",
+      "category": "Filters",
+      "subcategory": "DISTORT",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.stylizeEmboss",
+      "name": "Stylize — Emboss",
+      "category": "Filters",
+      "subcategory": "STYLIZE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "filter.stylizeFindEdges",
+      "name": "Stylize — Find Edges",
+      "category": "Filters",
+      "subcategory": "STYLIZE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:runFilterDialog",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer",
+        "requiresPixelOrSmartObject",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.brightnessContrast",
+      "name": "Brightness / Contrast",
+      "category": "Adjustments",
+      "subcategory": "TONE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.levels",
+      "name": "Levels",
+      "category": "Adjustments",
+      "subcategory": "TONE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.curves",
+      "name": "Curves",
+      "category": "Adjustments",
+      "subcategory": "TONE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.exposure",
+      "name": "Exposure",
+      "category": "Adjustments",
+      "subcategory": "TONE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.hueSaturation",
+      "name": "Hue / Saturation",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.colorBalance",
+      "name": "Color Balance",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.blackAndWhite",
+      "name": "Black & White",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.vibrance",
+      "name": "Vibrance",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.photoFilter",
+      "name": "Photo Filter",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.channelMixer",
+      "name": "Channel Mixer",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.selectiveColor",
+      "name": "Selective Color",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.gradientMap",
+      "name": "Gradient Map",
+      "category": "Adjustments",
+      "subcategory": "COLOR",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.invert",
+      "name": "Invert",
+      "category": "Adjustments",
+      "subcategory": "SPECIAL",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.threshold",
+      "name": "Threshold",
+      "category": "Adjustments",
+      "subcategory": "SPECIAL",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "adjust.posterize",
+      "name": "Posterize",
+      "category": "Adjustments",
+      "subcategory": "SPECIAL",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:createAdjustmentLayer",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "unsupportedColorModes:bitmap,indexed"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.new",
+      "name": "New Layer",
+      "category": "Layers",
+      "subcategory": "CREATE",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.duplicate",
+      "name": "Duplicate Layer",
+      "category": "Layers",
+      "subcategory": "EDIT",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.delete",
+      "name": "Delete Layer",
+      "category": "Layers",
+      "subcategory": "EDIT",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": true,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)"
+      ]
+    },
+    {
+      "id": "layer.rename",
+      "name": "Rename Layer",
+      "category": "Layers",
+      "subcategory": "EDIT",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": true,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-003 (floating palette omits requiresInput prompt & catalog field)"
+      ]
+    },
+    {
+      "id": "layer.mergeLayers",
+      "name": "Merge Layers",
+      "category": "Layers",
+      "subcategory": "MERGE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": true,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)"
+      ]
+    },
+    {
+      "id": "layer.mergeVisible",
+      "name": "Merge Visible",
+      "category": "Layers",
+      "subcategory": "MERGE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": true,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)"
+      ]
+    },
+    {
+      "id": "layer.group",
+      "name": "Group Layers",
+      "category": "Layers",
+      "subcategory": "ORGANIZE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.ungroup",
+      "name": "Ungroup Layers",
+      "category": "Layers",
+      "subcategory": "ORGANIZE",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresGroupLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.toggleLock",
+      "name": "Lock / Unlock Layer",
+      "category": "Layers",
+      "subcategory": "PROTECT",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.convertToSmartObject",
+      "name": "Convert to Smart Object",
+      "category": "Layers",
+      "subcategory": "SMART OBJECT",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.rasterize",
+      "name": "Rasterize Layer",
+      "category": "Layers",
+      "subcategory": "CONVERT",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": true,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)"
+      ]
+    },
+    {
+      "id": "layer.createClippingMask",
+      "name": "Create / Release Clipping Mask",
+      "category": "Layers",
+      "subcategory": "MASK",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-010 (always dispatches groupEvent; does not ungroup when already clipped)"
+      ]
+    },
+    {
+      "id": "layer.createMask",
+      "name": "Create Layer Mask",
+      "category": "Layers",
+      "subcategory": "MASK",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "layer.applyMask",
+      "name": "Apply Layer Mask",
+      "category": "Layers",
+      "subcategory": "MASK",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": true,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)",
+        "BUG-010 (missing requiresLayerMask pre-flight guard)"
+      ]
+    },
+    {
+      "id": "selection.selectAll",
+      "name": "Select All",
+      "category": "Selections",
+      "subcategory": "BASIC",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.deselect",
+      "name": "Deselect",
+      "category": "Selections",
+      "subcategory": "BASIC",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.reselect",
+      "name": "Reselect",
+      "category": "Selections",
+      "subcategory": "BASIC",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.inverse",
+      "name": "Inverse Selection",
+      "category": "Selections",
+      "subcategory": "MODIFY",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.feather",
+      "name": "Feather Selection",
+      "category": "Selections",
+      "subcategory": "MODIFY",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(1036)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.expand",
+      "name": "Expand Selection",
+      "category": "Selections",
+      "subcategory": "MODIFY",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(1109)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.contract",
+      "name": "Contract Selection",
+      "category": "Selections",
+      "subcategory": "MODIFY",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(1110)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.smooth",
+      "name": "Modify Selection — Smooth",
+      "category": "Selections",
+      "subcategory": "MODIFY",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(1108)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "selection.selectSubject",
+      "name": "Select Subject",
+      "category": "Selections",
+      "subcategory": "AI",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Subject/Sensei-dependent per docs/COMMAND_REFERENCE.md)",
+      "knownIssues": [
+        "HOST-LIMIT (depends on recognizable photo subject & Adobe Sensei ML availability)"
+      ]
+    },
+    {
+      "id": "selection.removeBackground",
+      "name": "Remove Background",
+      "category": "Selections",
+      "subcategory": "AI",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer",
+        "requiresUnlockedLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Subject/Sensei-dependent per docs/COMMAND_REFERENCE.md)",
+      "knownIssues": [
+        "HOST-LIMIT (depends on recognizable photo subject & Adobe Sensei ML availability)"
+      ]
+    },
+    {
+      "id": "doc.new",
+      "name": "New Document",
+      "category": "Document",
+      "subcategory": "FILE",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(10)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.imageSize",
+      "name": "Image Size",
+      "category": "Document",
+      "subcategory": "SIZE",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(1030)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.canvasSize",
+      "name": "Canvas Size",
+      "category": "Document",
+      "subcategory": "SIZE",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(1031)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.cropToSelection",
+      "name": "Crop Canvas to Selection",
+      "category": "Document",
+      "subcategory": "CANVAS",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": true,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresSelection"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)"
+      ]
+    },
+    {
+      "id": "doc.rotate90CW",
+      "name": "Rotate Canvas 90° Clockwise",
+      "category": "Document",
+      "subcategory": "ROTATE",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.rotate90CCW",
+      "name": "Rotate Canvas 90° Counter-Clockwise",
+      "category": "Document",
+      "subcategory": "ROTATE",
+      "shortcut": null,
+      "executionMechanism": "photoshop.dom+executeAsModal",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.flipHorizontal",
+      "name": "Flip Canvas Horizontal",
+      "category": "Document",
+      "subcategory": "TRANSFORM",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "DOM-001 (targets ordinal 'first' instead of activeDocument.id)"
+      ]
+    },
+    {
+      "id": "doc.flipVertical",
+      "name": "Flip Canvas Vertical",
+      "category": "Document",
+      "subcategory": "TRANSFORM",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:playDescriptors",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "DOM-001 (targets ordinal 'first' instead of activeDocument.id)"
+      ]
+    },
+    {
+      "id": "doc.newGuideLayout",
+      "name": "New Guide Layout",
+      "category": "Document",
+      "subcategory": "GUIDES",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(5614)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.toggleGrid",
+      "name": "Show / Hide Grid",
+      "category": "Document",
+      "subcategory": "GUIDES",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(toggleGrid)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "doc.info",
+      "name": "Document Information",
+      "category": "Document",
+      "subcategory": "INFO",
+      "shortcut": null,
+      "executionMechanism": "contextInspector",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.fitOnScreen",
+      "name": "Fit on Screen",
+      "category": "View",
+      "subcategory": "ZOOM",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(fitOnScreen)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.actualPixels",
+      "name": "100% Zoom (Actual Pixels)",
+      "category": "View",
+      "subcategory": "ZOOM",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(actualPixels)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.zoomIn",
+      "name": "Zoom In",
+      "category": "View",
+      "subcategory": "ZOOM",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(zoomIn)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.zoomOut",
+      "name": "Zoom Out",
+      "category": "View",
+      "subcategory": "ZOOM",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(zoomOut)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.toggleGuides",
+      "name": "Show / Hide Guides",
+      "category": "View",
+      "subcategory": "OVERLAY",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(3536)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.toggleRulers",
+      "name": "Show / Hide Rulers",
+      "category": "View",
+      "subcategory": "OVERLAY",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(toggleRulers)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "view.toggleExtras",
+      "name": "Show / Hide Extras",
+      "category": "View",
+      "subcategory": "OVERLAY",
+      "shortcut": null,
+      "executionMechanism": "batchPlay:menuItemType(toggleShowExtras)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "export.quickPng",
+      "name": "Quick Export as PNG",
+      "category": "Export",
+      "subcategory": "EXPORT",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(3444)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "export.quickJpeg",
+      "name": "Export as JPEG (Export As)",
+      "category": "Export",
+      "subcategory": "EXPORT",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(3443)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-010 (both commands invoke performMenuCommand(3443))"
+      ]
+    },
+    {
+      "id": "export.saveACopy",
+      "name": "Save a Copy",
+      "category": "Export",
+      "subcategory": "SAVE",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(33)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    },
+    {
+      "id": "export.exportAs",
+      "name": "Export As...",
+      "category": "Export",
+      "subcategory": "EXPORT",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(3443)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": [
+        "BUG-010 (both commands invoke performMenuCommand(3443))"
+      ]
+    },
+    {
+      "id": "export.selectedLayers",
+      "name": "Export Selected Layers...",
+      "category": "Export",
+      "subcategory": "EXPORT",
+      "shortcut": null,
+      "executionMechanism": "core.performMenuCommand(3447)",
+      "destructive": false,
+      "requiresInput": false,
+      "contextGuards": [
+        "requiresDocument",
+        "requiresLayer"
+      ],
+      "persianAliasesPresent": true,
+      "codeRegistrationStatus": "VERIFIED",
+      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "knownIssues": []
+    }
+  ]
+}
