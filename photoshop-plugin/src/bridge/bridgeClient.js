@@ -9,13 +9,26 @@
 'use strict';
 
 class BridgeClient {
-  constructor({ onExecuteCommand, onFocusSearch, onGetCatalog, onThemeUpdate, onToggleFavorite, onStatusChange }) {
+  constructor({
+    onExecuteCommand,
+    onFocusSearch,
+    onGetCatalog,
+    onGetContextSnapshot,
+    onThemeUpdate,
+    onToggleFavorite,
+    onStatusChange,
+    onBeforeReconnect,
+    reconnectDelayMs,
+  }) {
     this._onExecuteCommand = onExecuteCommand;
     this._onFocusSearch = onFocusSearch;
     this._onGetCatalog = onGetCatalog;
+    this._onGetContextSnapshot = onGetContextSnapshot || null;
     this._onThemeUpdate = onThemeUpdate;
     this._onToggleFavorite = onToggleFavorite;
     this._onStatusChange = onStatusChange || (() => {});
+    this._onBeforeReconnect = typeof onBeforeReconnect === 'function' ? onBeforeReconnect : null;
+    this._reconnectDelayMs = typeof reconnectDelayMs === 'number' && reconnectDelayMs >= 10 ? reconnectDelayMs : 5000;
     this._ws = null;
     this._reconnectTimer = null;
     this._enabled = false;
@@ -144,10 +157,31 @@ class BridgeClient {
   _scheduleReconnect() {
     if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
     if (!this._enabled) return;
-    this._reconnectTimer = setTimeout(() => {
+    this._reconnectTimer = setTimeout(async () => {
       this._reconnectTimer = null;
+      if (!this._enabled) return;
+      if (this._onBeforeReconnect) {
+        try {
+          const refreshed = await this._onBeforeReconnect();
+          if (refreshed && typeof refreshed === 'object') {
+            if (typeof refreshed.token === 'string' && refreshed.token.trim()) {
+              this._token = refreshed.token.trim();
+            }
+            if (typeof refreshed.port === 'number' && refreshed.port >= 1024 && refreshed.port <= 65535) {
+              this._port = refreshed.port;
+            }
+            if (refreshed.enabled === false) {
+              this._enabled = false;
+              this._setStatus('disabled', null);
+              return;
+            }
+          }
+        } catch (_) {
+          // Proceed with current token if pairing refresh fails transiently
+        }
+      }
       this._connect();
-    }, 5000);
+    }, this._reconnectDelayMs);
   }
 
   async _handleMessage(msg) {
@@ -190,18 +224,34 @@ class BridgeClient {
     }
   }
 
+  pushSettings(settings) {
+    if (!this._ws || this._ws.readyState !== 1) {
+      return { dispatched: false, connected: false };
+    }
+    this._send({
+      type: 'settingsUpdate',
+      settings: settings && typeof settings === 'object' ? settings : {},
+    });
+    return { dispatched: true, connected: true };
+  }
+
   pushTheme(theme, savedCustomThemes) {
-    if (!this._ws || this._ws.readyState !== 1) return;
+    if (!this._ws || this._ws.readyState !== 1) {
+      return { dispatched: false, connected: false };
+    }
     this._send({
       type: 'themeUpdate',
       theme,
       savedCustomThemes,
     });
+    return { dispatched: true, connected: true };
   }
 
   pushContext() {
     if (!this._ws || this._ws.readyState !== 1) return;
-    const payload = typeof this._onGetCatalog === 'function' ? this._onGetCatalog() : {};
+    const payload = typeof this._onGetContextSnapshot === 'function'
+      ? this._onGetContextSnapshot()
+      : (typeof this._onGetCatalog === 'function' ? this._onGetCatalog() : {});
     this._send({
       type: 'contextUpdate',
       favorites: payload.favorites || [],

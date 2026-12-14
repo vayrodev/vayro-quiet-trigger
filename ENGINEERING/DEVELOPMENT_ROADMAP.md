@@ -1,6 +1,7 @@
 # QUIET TRIGGER — PHASED DEVELOPMENT ROADMAP
 
-**Governance Rule**: Per `ENGINEERING/MASTER_RULES.md` (Rules 5, 17, 18), each phase below is strictly scoped, small/reversible, gated by regression tests, and **must stop at phase completion** with a full 8-part engineering report and explicit `GO` / `NO-GO` recommendation before the next phase begins.
+**Governance Rule**: Per `ENGINEERING/MASTER_RULES.md` (Rules 5, 17, 18), each phase below is strictly scoped, small/reversible, gated by regression tests, and **must stop at phase completion** with a full 8-part engineering report and explicit `GO` / `NO-GO` recommendation before the next phase begins.  
+**External Roadmap Mapping**: See `ENGINEERING/ROADMAP_MAPPING.md` for the authoritative reconciliation between these internal engineering phases (`Phases 0–7`) and the externally approved roadmap (`Phases 00–11` + optional `04-B`).
 
 ---
 
@@ -19,16 +20,17 @@ flowchart TD
 
 ---
 
-## Phase 0 — Engineering Governance & Trustworthy Baseline (`COMPLETE`)
+## Phase 0 — Engineering Governance & Trustworthy Baseline (`COMPLETE — Commit e0aaae7`)
 
 - **Scope**: Establish `ENGINEERING/` documentation suite (`9` canonical files) and workspace rules (`AGENTS.md`), independently verify `PROJECT_AUDIT` hypotheses against `vayro-quiet-trigger` (`HEAD` `fbab544`), research official Adobe/Microsoft/Node/RFC specs, and record reproducible test/security/performance baselines **without altering application behavior**.
-- **Status**: **`VERIFIED` & COMPLETE** (awaiting user `GO` for Phase 1).
+- **Status**: **`VERIFIED` & COMMITTED** on `development/quiet-trigger-next` (`e0aaae7604a87c6e40e87ae0afe8cc4aea9e8c59`).
 
 ---
 
-## Phase 1 — Data Integrity, Live Pairing Safety, Bidirectional Sync & Unpacked UXP Icons
+## Phase 1 (External Phase 01) — Data Integrity, Live Pairing Safety, Bidirectional Sync, Unpacked Icons & Execution Safety (`IMPLEMENTED IN WORKING TREE — AWAITING REVIEW`)
 
-- **Target Issues**: `BUG-001` (Critical), `TEST-001` (storage assertions), `BUG-007`, `BUG-009`, `DEBT-004` (serialized storage writes & `await onExecuted`), `PACK-001`.
+- **Target Issues**: `BUG-001` (Critical — `FIXED`), `TEST-001` (Phase 01 scope — `PARTIALLY_FIXED`), `BUG-007` (non-protocol pairing preservation & PS 24–27 detection — `PARTIALLY_FIXED`; live `401` token rotation deferred to External Phase 02), `BUG-009` (`FIXED`), `DEBT-004` (serialized writes, `await onExecuted`, unused `ICONS` import — `PARTIALLY_FIXED`), `PACK-001` (`FIXED`), `DOM-001` (`FIXED_RUNTIME_UNVERIFIED`), `CTX-001` *(new)* (`FIXED_RUNTIME_UNVERIFIED`), `BUG-010` (`layer.applyMask` `requiresLayerMask` guard — `PARTIALLY_FIXED`).
+- **Status**: All code edits, `36/36` automated tests (Node `v26.12.1` + portable Node `v24.20.0`), isolated `.ccx` build, Gitleaks scan, and `ENGINEERING/PHASE_01_STABILIZATION.md` completed cleanly in working tree; awaiting user review, commit approval, and manual disposable-document Photoshop check before starting External Phase 02.
 - **Planned Focused Changes**:
   1. Unwrap `item.theme` inside `sanitizeCustomThemes()` (`photoshop-plugin/src/storage/storageManager.js:50`) so all 19 `AuroraThemeSchemaV1` properties survive restarts.
   2. Add authoritative `setSavedCustomThemes()` + serialized async write queue in `StorageManager`, preserve external `bridgeToken`/`bridgeEnabled` updates written while Photoshop is running (`BUG-007`), and expand PS `PluginsStorage\PHSP` detection across installed versions (`24`–`27`).

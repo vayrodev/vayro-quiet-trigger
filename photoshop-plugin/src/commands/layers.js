@@ -21,7 +21,9 @@ const layerCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('New Layer', async ({ app }) => {
-        return app.activeDocument.createLayer({ name: 'Layer' });
+        const doc = app && app.activeDocument;
+        if (!doc) throw new Error('No active document open.');
+        return doc.createLayer({ name: 'Layer' });
       }),
   },
   {
@@ -59,8 +61,13 @@ const layerCommands = [
     nonDestructiveTip: 'Consider toggling layer visibility instead if you may need it later.',
     handler: async ({ executeModal }) =>
       executeModal('Delete Layer', async ({ app }) => {
-        const layers = app.activeDocument.activeLayers;
-        for (const lyr of [...layers]) {
+        const doc = app && app.activeDocument;
+        if (!doc) throw new Error('No active document open.');
+        const layers = Array.isArray(doc.activeLayers) ? [...doc.activeLayers] : [];
+        if (layers.length === 0) {
+          throw new Error('No active layer selected.');
+        }
+        for (const lyr of layers) {
           await lyr.delete();
         }
       }),
@@ -87,7 +94,9 @@ const layerCommands = [
         throw new Error('Layer name cannot be empty.');
       }
       return executeModal('Rename Layer', async ({ app }) => {
-        const layer = app.activeDocument.activeLayers[0];
+        const doc = app && app.activeDocument;
+        if (!doc) throw new Error('No active document open.');
+        const layer = Array.isArray(doc.activeLayers) ? doc.activeLayers[0] : null;
         if (!layer) throw new Error('No active layer selected.');
         layer.name = nextName;
         return { layerName: layer.name };
@@ -190,7 +199,9 @@ const layerCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Toggle Layer Lock', async ({ app }) => {
-        const layer = app.activeDocument.activeLayers[0];
+        const doc = app && app.activeDocument;
+        if (!doc) throw new Error('No active document open.');
+        const layer = Array.isArray(doc.activeLayers) ? doc.activeLayers[0] : null;
         if (!layer) throw new Error('No active layer selected.');
         if (typeof layer.allLocked === 'boolean') {
           layer.allLocked = !layer.allLocked;
@@ -245,20 +256,62 @@ const layerCommands = [
     name: 'Create / Release Clipping Mask',
     category: 'Layers',
     subcategory: 'MASK',
-    description: 'Clip the active layer to the transparency of the layer below.',
-    keywords: ['clip', 'clipping', 'mask', 'layer'],
-    aliases: ['clipping mask', 'کلیپینگ مسک'],
+    description: 'Clip the active layer to the transparency of the layer below, or release if already clipped.',
+    keywords: ['clip', 'clipping', 'mask', 'layer', 'release', 'unclip'],
+    aliases: ['clipping mask', 'release clipping mask', 'کلیپینگ مسک'],
     requiresDocument: true,
     requiresLayer: true,
     destructive: false,
-    handler: async ({ playDescriptors }) =>
-      playDescriptors('Create Clipping Mask', [
-        {
-          _obj: 'groupEvent',
-          _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }],
-          _options: { dialogOptions: 'dontDisplay' },
-        },
-      ]),
+    handler: async ({ executeModal }) =>
+      executeModal('Create / Release Clipping Mask', async ({ app, action }) => {
+        const doc = app && app.activeDocument;
+        const layers = doc && Array.isArray(doc.activeLayers) ? doc.activeLayers : [];
+        const layer = layers.length > 0 ? layers[0] : null;
+
+        let isClipped = false;
+        if (layer && typeof layer.grouped === 'boolean') {
+          isClipped = layer.grouped;
+        } else if (
+          doc &&
+          typeof doc.id === 'number' &&
+          layer &&
+          typeof layer.id === 'number' &&
+          action &&
+          typeof action.batchPlay === 'function'
+        ) {
+          try {
+            const check = await action.batchPlay(
+              [
+                {
+                  _obj: 'get',
+                  _target: [
+                    { _ref: 'property', _property: 'group' },
+                    { _ref: 'layer', _id: layer.id },
+                    { _ref: 'document', _id: doc.id },
+                  ],
+                },
+              ],
+              { synchronousExecution: false }
+            );
+            if (Array.isArray(check) && check[0] && typeof check[0].group === 'boolean') {
+              isClipped = check[0].group;
+            }
+          } catch (_) {
+            isClipped = false;
+          }
+        }
+
+        return action.batchPlay(
+          [
+            {
+              _obj: isClipped ? 'ungroup' : 'groupEvent',
+              _target: [{ _ref: 'layer', _enum: 'ordinal', _value: 'targetEnum' }],
+              _options: { dialogOptions: 'dontDisplay' },
+            },
+          ],
+          { synchronousExecution: false }
+        );
+      }),
   },
   {
     id: 'layer.createMask',
@@ -295,18 +348,75 @@ const layerCommands = [
     aliases: ['apply mask', 'اعمال ماسک'],
     requiresDocument: true,
     requiresLayer: true,
+    requiresSingleLayer: true,
+    requiresPixelLayer: true,
     requiresUnlockedLayer: true,
+    requiresLayerMask: true,
     destructive: true,
     nonDestructiveTip: 'Keeping the mask unapplied preserves non-destructive editing.',
-    handler: async ({ playDescriptors }) =>
-      playDescriptors('Apply Layer Mask', [
-        {
-          _obj: 'delete',
-          _target: [{ _ref: 'channel', _enum: 'channel', _value: 'mask' }],
-          apply: true,
-          _options: { dialogOptions: 'dontDisplay' },
-        },
-      ]),
+    handler: async ({ executeModal }) =>
+      executeModal('Apply Layer Mask', async ({ app, action }) => {
+        const doc = app && app.activeDocument;
+        if (!doc) throw new Error('No active document open.');
+        const layers = Array.isArray(doc.activeLayers) ? doc.activeLayers : [];
+        if (layers.length === 0) throw new Error('No active layer selected.');
+        if (layers.length > 1) throw new Error('Select a single pixel layer to apply its mask.');
+        const layer = layers[0];
+
+        if (
+          typeof layer.id === 'number' &&
+          typeof doc.id === 'number' &&
+          action &&
+          typeof action.batchPlay === 'function'
+        ) {
+          const checkRes = await action.batchPlay(
+            [
+              {
+                _obj: 'get',
+                _target: [
+                  { _ref: 'property', _property: 'hasUserMask' },
+                  { _ref: 'layer', _id: layer.id },
+                  { _ref: 'document', _id: doc.id },
+                ],
+              },
+            ],
+            { synchronousExecution: false }
+          );
+          if (
+            Array.isArray(checkRes) &&
+            checkRes[0] &&
+            checkRes[0].hasUserMask === false
+          ) {
+            throw new Error('Active layer does not have a raster layer mask.');
+          }
+        }
+
+        const result = await action.batchPlay(
+          [
+            {
+              _obj: 'delete',
+              _target: [{ _ref: 'channel', _enum: 'channel', _value: 'mask' }],
+              apply: true,
+              _options: { dialogOptions: 'dontDisplay' },
+            },
+          ],
+          { synchronousExecution: false }
+        );
+        if (Array.isArray(result)) {
+          const errEntry = result.find((r) => r && r._obj === 'error');
+          if (errEntry) {
+            const err = new Error(
+              errEntry.message ||
+                (typeof errEntry.result === 'number'
+                  ? `Photoshop command failed (code ${errEntry.result}).`
+                  : 'Photoshop command failed.')
+            );
+            if (typeof errEntry.result === 'number') err.code = errEntry.result;
+            throw err;
+          }
+        }
+        return result;
+      }),
   },
 ];
 

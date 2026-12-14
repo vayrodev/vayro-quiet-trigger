@@ -1306,3 +1306,26 @@ html, body {
 .confirm-actions > div:last-child {
   margin-right: 0;
 }
+
+/* Phase 05: Keyboard accessibility focus rings & currentColor SVG icon contrast (A11Y-002, UX-002) */
+.cmd-tile,
+.icon-btn,
+.search-icon,
+.fav-btn,
+.clear-btn {
+  color: var(--zau-text);
+}
+
+.search-icon,
+.fav-btn:not(.is-fav),
+.clear-btn {
+  color: var(--zau-text-muted);
+}
+
+[role="button"]:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--zau-accent);
+  outline-offset: 2px;
+}

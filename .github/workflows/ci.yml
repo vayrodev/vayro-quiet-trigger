@@ -2,7 +2,7 @@ name: CI & Security Validation
 
 on:
   push:
-    branches: [ main, 'refactor/**' ]
+    branches: [ main, 'refactor/**', 'development/**' ]
   pull_request:
     branches: [ main ]
 
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test-and-validate:
-    name: Automated Tests, License & Package Validation
+    name: Automated Tests, License & Pure-Node CCX Validation (Linux)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -41,10 +41,52 @@ jobs:
             console.log('Metadata OK:', pkg.name, pkg.version, pkg.license, man.id, man.name);
           "
 
-      - name: Validate Photoshop UXP CCX build (non-destructive output dir)
+      - name: Validate pure-Node Photoshop UXP CCX build (version-dynamic, non-destructive)
         run: |
           node scripts/build/build-ccx.js --out-dir build-verify
-          test -f "build-verify/VAYRO-Quiet-Trigger-Photoshop-2.1.0.ccx"
+          VER=$(node -p "require('./package.json').version")
+          test -f "build-verify/VAYRO-Quiet-Trigger-Photoshop-${VER}.ccx"
+
+  windows-validation:
+    name: Windows Helper C# Compile, PowerShell AST & Pure-Node CCX
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run automated test suite on Windows
+        run: npm test
+
+      - name: Validate PowerShell AST across all scripts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem -Recurse -Filter '*.ps1' | Where-Object { $_.FullName -notmatch '\\node_modules\\|\\dist\\|\\installer\\stage\\' }
+          foreach ($f in $files) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e -and $e.Count -gt 0) { throw "AST error in $($f.FullName): $($e[0].Message)" }
+          }
+          Write-Host "PowerShell AST OK: $($files.Count) files"
+
+      - name: Compile QuietTriggerHelper.cs with .NET csc.exe (/warnaserror)
+        shell: powershell
+        run: |
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          New-Item -ItemType Directory -Force -Path build-verify | Out-Null
+          & $csc /nologo /target:winexe /optimize+ /warn:4 /warnaserror /out:build-verify\QuietTriggerHelper.verify.exe /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll companion\tray\QuietTriggerHelper.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Validate pure-Node CCX package on Windows
+        shell: powershell
+        run: |
+          node scripts/build/build-ccx.js --out-dir build-verify
+          $ver = node -p "require('./package.json').version"
+          if (-not (Test-Path "build-verify\VAYRO-Quiet-Trigger-Photoshop-$ver.ccx")) { throw "Missing CCX for $ver" }
 
   secret-scan:
     name: Gitleaks Full History Secret Scan

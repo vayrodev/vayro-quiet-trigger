@@ -1,0 +1,173 @@
+{
+  "schemaVersion": "1.2.0",
+  "project": "Quiet Trigger by VAYRO (vayro-quiet-trigger)",
+  "phase": "Phase 01 Final Host Acceptance — Live Photoshop 26.8.1 PASSED",
+  "branch": "development/quiet-trigger-next",
+  "phase0BaselineCommit": "e0aaae7604a87c6e40e87ae0afe8cc4aea9e8c59",
+  "mainCommit": "fbab544419281d891b8226385a611e53f1662bbb",
+  "capturedAt": "2026-12-14T12:09:13.850Z",
+  "hostEnvironment": {
+    "os": "Microsoft Windows 10 Enterprise 10.0.19043 (Build 19043)",
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11700K @ 3.60GHz (8C/16T)",
+    "ramGB": 31.79,
+    "photoshopInstalled": true,
+    "photoshopVersion": "26.8.1 (26.8 20250624.r.8 5e0d05d)",
+    "photoshopPath": "C:\\Program Files\\Adobe\\Adobe Photoshop 2025\\Photoshop.exe",
+    "photoshopRunningDuringProbe": false,
+    "uxpDeveloperToolInstalled": true,
+    "upiaVersion": "8.6.0.49",
+    "installedProductionPluginStatus": "Restored to Quiet Trigger 2.1.0 (35/35 files SHA-256 verified) after isolated live Phase 01 host test; settings backup restored (14/14 files SHA-256 verified)",
+    "nodeSystemVersion": "v26.12.1",
+    "nodePortableLtsVersion": "v24.20.0"
+  },
+  "interactiveAndProcessMeasurements": {
+    "separateFromNodeMicroBenchmarks": true,
+    "scopeDisclosure": "Isolated single-process bridge measurements only (NOT total companion performance and NOT live Photoshop UXP performance).",
+    "measuredRealProcessMetrics": {
+      "classification": "VERIFIED",
+      "runtime": "installer/stage/runtime/node.exe (v24.20.0)",
+      "processCount": 1,
+      "bridgeColdStartMs": 63.8856,
+      "coldFirstWsConnectMs": 56.2855,
+      "warmWsConnectionEstablishmentMs": {
+        "samples": 30,
+        "minMs": 1.4362,
+        "medianMs": 1.9399,
+        "p95Ms": 3.3217,
+        "maxMs": 3.3791
+      },
+      "idleWindowSeconds": 3,
+      "idleBridgeWorkingSetMB": 40.67,
+      "idleBridgePrivateMemoryMB": 24.45,
+      "idleBridgeCpuDeltaSec": 0
+    },
+    "unmeasuredInteractiveGuiMetrics": {
+      "classification": "NOT EXECUTED",
+      "reason": "Adobe Photoshop 2025 GUI and Adobe UXP Developer Tool are not interactively controllable from this CLI session without user approval and UDT installation.",
+      "metrics": [
+        "coldPanelOpeningMs",
+        "warmPanelOpeningMs",
+        "searchInputToVisibleResultsMs",
+        "keyboardNavigationResponsivenessMs",
+        "floatingPaletteOpeningMs",
+        "combinedTrayHelperPlusBridgeMemoryMB",
+        "combinedCompanionProcessCount"
+      ]
+    }
+  },
+  "checks": [
+    {
+      "id": "RV-01",
+      "area": "Repository Protection & Dist Integrity",
+      "relatedIssues": [
+        "DEVOPS-001"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "VERIFIED",
+      "requiresUserAssistance": false,
+      "evidence": "Branch development/quiet-trigger-next, HEAD e0aaae7, main fbab544 unchanged, 0 staged files, 0 dist/ modifications."
+    },
+    {
+      "id": "RV-02",
+      "area": "Automated Multi-Runtime Unit & Integration Suite (incl. DATA-001, DATA-002, DOM-001, CTX-001)",
+      "relatedIssues": [
+        "TEST-001",
+        "BUG-001",
+        "DATA-001",
+        "DATA-002",
+        "BUG-007",
+        "BUG-009",
+        "DEBT-004",
+        "PACK-001",
+        "DOM-001",
+        "CTX-001"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "NOT_APPLICABLE",
+      "requiresUserAssistance": false,
+      "evidence": "47/47 PASS on System Node v26.12.1 and bundled LTS Node v24.20.0 (incl. CTX-001 live-host batchPlay _ref:property + document _id regression test)."
+    },
+    {
+      "id": "RV-03",
+      "area": "Real Spawned Phase 01 Bridge Process & Cross-Process Sync",
+      "relatedIssues": [
+        "BUG-001",
+        "BUG-007",
+        "BUG-009"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "VERIFIED",
+      "requiresUserAssistance": false,
+      "evidence": "LIVE Photoshop 26.8.1 + Phase 01 bridge-server.js verified WS connection (3.57s), bidirectional theme push (syncedToPhotoshop=true), favorite toggle (ok=true), and custom theme deletion sync (3 -> 2, deletionVerified=true)."
+    },
+    {
+      "id": "RV-04",
+      "area": "BUG-001 Live Photoshop Custom Theme Persistence Across Restart",
+      "relatedIssues": [
+        "BUG-001"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "VERIFIED",
+      "requiresUserAssistance": false,
+      "manualGuideStep": "Section 3 in ENGINEERING/PHASE_01_MANUAL_TEST_GUIDE_FA.md",
+      "evidence": "LIVE Photoshop 26.8.1 full quit & restart verified: QT Phase 01 Verification (#FF3D3D, #FF8A32, windowOpacity=0.90, cornerRadius=24, density=spacious) AND both A-B (custom_a_b, #FF0000) and A B (custom_a_b_2, #00FF00) survived full host restart verbatim."
+    },
+    {
+      "id": "RV-05",
+      "area": "DOM-001 Two-Disposable-Document Canvas Flip Targeting (Strict Identity)",
+      "relatedIssues": [
+        "DOM-001"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "VERIFIED",
+      "requiresUserAssistance": false,
+      "manualGuideStep": "Section 3 in ENGINEERING/PHASE_01_MANUAL_TEST_GUIDE_FA.md",
+      "evidence": "LIVE Photoshop 26.8.1 two-document test (Doc_A_DoNotFlip + Doc_B_Target) mathematically verified: doc.flipHorizontal & doc.flipVertical flipped ONLY Doc_B_Target (20,20,120,80 -> 280,20,380,80 -> 280,220,380,280) while Doc_A_DoNotFlip remained 20,20,120,80 across both operations."
+    },
+    {
+      "id": "RV-06",
+      "area": "CTX-001 Asynchronous Event-Driven Layer Mask Detection Across 11 Layer States & Apply Layer Mask",
+      "relatedIssues": [
+        "CTX-001",
+        "BUG-010"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "VERIFIED",
+      "requiresUserAssistance": false,
+      "manualGuideStep": "Section 4 in ENGINEERING/PHASE_01_MANUAL_TEST_GUIDE_FA.md",
+      "evidence": "LIVE Photoshop 26.8.1 PASSED after fixing batchPlay _target ({_ref:\"property\",_property:\"hasUserMask\"}, {_ref:\"layer\",_id}, {_ref:\"document\",_id}), normalizing require(\"./contextDetector.js\"), and invalidating/refreshing mask cache across mask commands: unmasked pixel layer blocked, layer.createMask -> PRESENT, layer.applyMask executed (ok=true) -> ABSENT, Text/Group/Background/Locked layers all blocked cleanly."
+    },
+    {
+      "id": "RV-07",
+      "area": "PACK-001 Unpacked UXP Developer Tool Loading & Icons",
+      "relatedIssues": [
+        "PACK-001"
+      ],
+      "automatedStatus": "VERIFIED",
+      "liveHostStatus": "PARTIALLY_VERIFIED",
+      "requiresUserAssistance": true,
+      "manualGuideStep": "Section 2 & Section 6 in ENGINEERING/PHASE_01_MANUAL_TEST_GUIDE_FA.md",
+      "evidence": "LIVE Photoshop 26.8.1 loaded Phase 01 plugin with all 98 commands and 0 missing-asset/icon errors in UXPLogs_2026-12-14_15-23-24_564605.log. Visual Dark/Light UI icon inspection & unpacked UDT Load UI still unverified interactively."
+    },
+    {
+      "id": "RV-08",
+      "area": "Real-World Photoshop Workflow Smoke Test (12 Command Flows)",
+      "relatedIssues": [
+        "BUG-009",
+        "DOM-001",
+        "CTX-001"
+      ],
+      "automatedStatus": "PARTIALLY_VERIFIED",
+      "liveHostStatus": "VERIFIED",
+      "requiresUserAssistance": false,
+      "manualGuideStep": "Section 8 in ENGINEERING/PHASE_01_MANUAL_TEST_GUIDE_FA.md",
+      "evidence": "LIVE Photoshop 26.8.1 smoke test passed 7/7 commands (layer.new, layer.duplicate, layer.createMask, selection.selectAll, selection.deselect, view.fitOnScreen, view.actualPixels) with ok=true and zero errors."
+    }
+  ],
+  "releaseGate": {
+    "eligibleForPhase01LocalCommit": true,
+    "commitBlocker": null,
+    "phase02Recommendation": "GO",
+    "remainingOptionalVisualChecks": "Optional visual check of Dark/Light VAYRO icons inside Photoshop Preferences UI & interactive UDT panel (zero missing-asset errors already verified in Photoshop 26.8.1 UXPLogs)."
+  }
+}

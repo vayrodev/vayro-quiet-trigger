@@ -40,6 +40,15 @@ function makeFilterCommand({
       if (commandID) {
         return performMenuCommand(commandID, name);
       }
+      if (filterObj) {
+        try {
+          return await runFilterDialog(filterObj, name, defaultParams || {});
+        } catch (err) {
+          const isCancel = err && (err.code === -128 || err.number === -128 || /cancel/i.test(err.message || ''));
+          if (isCancel || !menuTitle) throw err;
+          return performMenuByTitle(menuTitle, name);
+        }
+      }
       if (menuTitle) {
         return performMenuByTitle(menuTitle, name);
       }

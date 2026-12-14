@@ -1,0 +1,124 @@
+{
+  "schemaVersion": "1.0.0",
+  "phase": "Phase 01-V2 — External Audit Corrections",
+  "capturedAt": "2026-11-26T13:53:51.208Z",
+  "preservedBaselines": [
+    "ENGINEERING/PERFORMANCE_BASELINE.json",
+    "ENGINEERING/PERFORMANCE_PHASE_01.json"
+  ],
+  "host": {
+    "os": "Microsoft Windows 10 Enterprise 10.0.19043",
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11700K @ 3.60GHz (8C/16T)",
+    "ramGB": 31.79,
+    "harnessNodeVersion": "v26.12.1",
+    "bridgeProcessNodeVersion": "v24.20.0 (installer/stage/runtime/node.exe)"
+  },
+  "scopeDisclosure": "Node.js micro-benchmarks and isolated single-process bridge measurements only. NOT total companion performance (QuietTriggerHelper.exe + WPF palette not included) and NOT real Adobe Photoshop UXP host performance.",
+  "memoryMetricDefinitions": {
+    "workingSetMB": "Physical RAM resident pages currently mapped to the process (includes shared OS/runtime DLL pages).",
+    "privateMemoryMB": "Process-exclusive committed virtual memory (cannot be shared with other processes)."
+  },
+  "inMemorySearchQueries60Limit": {
+    "<empty>": {
+      "samples": 1000,
+      "minMs": 0.0403,
+      "medianMs": 0.0439,
+      "p95Ms": 0.0562,
+      "p99Ms": 0.0873,
+      "maxMs": 0.2375,
+      "meanMs": 0.0456
+    },
+    "blur": {
+      "samples": 1000,
+      "minMs": 0.0316,
+      "medianMs": 0.0481,
+      "p95Ms": 0.0852,
+      "p99Ms": 0.1616,
+      "maxMs": 0.7275,
+      "meanMs": 0.0504
+    },
+    "gaussian blur": {
+      "samples": 1000,
+      "minMs": 0.0525,
+      "medianMs": 0.0587,
+      "p95Ms": 0.1013,
+      "p99Ms": 0.168,
+      "maxMs": 0.2744,
+      "meanMs": 0.066
+    },
+    "gblr": {
+      "samples": 1000,
+      "minMs": 0.032,
+      "medianMs": 0.0347,
+      "p95Ms": 0.0673,
+      "p99Ms": 0.1198,
+      "maxMs": 0.2149,
+      "meanMs": 0.0427
+    },
+    "بلور": {
+      "samples": 1000,
+      "minMs": 0.064,
+      "medianMs": 0.0677,
+      "p95Ms": 0.1265,
+      "p99Ms": 0.1834,
+      "maxMs": 0.2583,
+      "meanMs": 0.0783
+    },
+    "export png": {
+      "samples": 1000,
+      "minMs": 0.0673,
+      "medianMs": 0.0724,
+      "p95Ms": 0.1129,
+      "p99Ms": 0.1675,
+      "maxMs": 0.2945,
+      "meanMs": 0.0804
+    }
+  },
+  "sanitizeCustomThemes15MixedColliding": {
+    "samples": 1000,
+    "minMs": 0.0176,
+    "medianMs": 0.0191,
+    "p95Ms": 0.0317,
+    "p99Ms": 0.0691,
+    "maxMs": 0.1382,
+    "meanMs": 0.0213
+  },
+  "contextRefreshOverheadMocked": {
+    "getCurrentContextNonBlockingSync": {
+      "samples": 5000,
+      "minMs": 0.0848,
+      "medianMs": 0.0906,
+      "p95Ms": 0.1185,
+      "p99Ms": 0.1689,
+      "maxMs": 0.5155,
+      "meanMs": 0.0956
+    },
+    "refreshMaskStateAsyncMockedPromise": {
+      "samples": 500,
+      "minMs": 0.0006,
+      "medianMs": 0.0008,
+      "p95Ms": 0.0013,
+      "p99Ms": 0.0069,
+      "maxMs": 0.104,
+      "meanMs": 0.0012
+    }
+  },
+  "isolatedBridgeProcessOnly": {
+    "processCount": 1,
+    "bridgeColdStartMs": 63.8856,
+    "coldFirstWsConnectMs": 56.2855,
+    "warmWsConnectMs": {
+      "samples": 30,
+      "minMs": 1.4362,
+      "medianMs": 1.9399,
+      "p95Ms": 3.3217,
+      "p99Ms": 3.3791,
+      "maxMs": 3.3791,
+      "meanMs": 2.0849
+    },
+    "idleWindowSeconds": 3,
+    "idleWorkingSetMB": 40.67,
+    "idlePrivateMemoryMB": 24.45,
+    "idleCpuDeltaSec": 0
+  }
+}

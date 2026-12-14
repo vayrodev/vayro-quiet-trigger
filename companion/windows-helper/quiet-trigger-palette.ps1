@@ -561,6 +561,72 @@ function Get-MatchScore {
 }
 
 # ============================================================================
+# CONTEXT-AWARE COMMAND AVAILABILITY GUARD (mirrors contextDetector.js)
+# ============================================================================
+function Test-CommandAvailability {
+    param($Cmd, $Context)
+    if ($null -eq $Cmd) { return @{ Allowed = $false; Reason = "Unknown command."; Suggestion = $null } }
+
+    $hasDoc        = [bool](Get-PropVal $Context "hasDocument" $false)
+    $hasLayer      = [bool](Get-PropVal $Context "hasActiveLayer" $false)
+    $selCount      = [int](Get-PropVal $Context "selectedLayerCount" 0)
+    $isLocked      = [bool](Get-PropVal $Context "isLocked" $false)
+    $isPixel       = [bool](Get-PropVal $Context "isPixelLayer" $false)
+    $isSO          = [bool](Get-PropVal $Context "isSmartObject" $false)
+    $isGroup       = [bool](Get-PropVal $Context "isGroupLayer" $false)
+    $hasSel        = [bool](Get-PropVal $Context "hasSelection" $false)
+    $hasMask       = [bool](Get-PropVal $Context "hasLayerMask" $false)
+    $maskState     = [string](Get-PropVal $Context "layerMaskState" "ABSENT")
+    $layerKind     = [string](Get-PropVal $Context "layerKind" "unsupported")
+    $layerName     = [string](Get-PropVal $Context "layerName" "Active Layer")
+    $colorMode     = [string](Get-PropVal $Context "colorMode" "")
+
+    if ([bool](Get-PropVal $Cmd "requiresDocument" $false) -and -not $hasDoc) {
+        return @{ Allowed = $false; Reason = "Requires an open document."; Suggestion = "Open or create a document first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresLayer" $false) -and -not $hasLayer) {
+        return @{ Allowed = $false; Reason = "No active layer selected."; Suggestion = "Select a layer in the Layers panel." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresMultipleLayers" $false) -and $selCount -lt 2) {
+        return @{ Allowed = $false; Reason = "Select at least 2 layers."; Suggestion = "Hold Ctrl/Shift to select multiple layers." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresSingleLayer" $false) -and $selCount -gt 1) {
+        return @{ Allowed = $false; Reason = "Select a single layer to run this command."; Suggestion = "Select only one layer in the Layers panel." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresUnlockedLayer" $false) -and $isLocked) {
+        return @{ Allowed = $false; Reason = "Layer `"$layerName`" is locked."; Suggestion = "Unlock or duplicate the layer first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresPixelOrSmartObject" $false) -and $hasLayer -and -not $isPixel -and -not $isSO) {
+        return @{ Allowed = $false; Reason = "Requires a pixel layer or Smart Object (current: $layerKind)."; Suggestion = "Convert to Smart Object or rasterize first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresPixelLayer" $false) -and $hasLayer -and -not $isPixel) {
+        return @{ Allowed = $false; Reason = "Requires a pixel layer (current: $layerKind)."; Suggestion = "Rasterize the layer or select a pixel layer." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresSelection" $false) -and -not $hasSel) {
+        return @{ Allowed = $false; Reason = "Requires an active selection."; Suggestion = "Make a selection first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresGroupLayer" $false) -and -not $isGroup) {
+        return @{ Allowed = $false; Reason = "Requires a layer group."; Suggestion = "Select a group folder in the Layers panel." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresLayerMask" $false) -and -not $hasMask) {
+        if ($maskState -eq "UNKNOWN") {
+            return @{ Allowed = $false; Reason = "Layer mask status not confirmed yet."; Suggestion = "Select a pixel layer with a mask." }
+        }
+        return @{ Allowed = $false; Reason = "Active layer does not have a layer mask."; Suggestion = "Create a layer mask first." }
+    }
+    $badModes = Get-PropVal $Cmd "unsupportedColorModes" $null
+    if ($badModes -and $colorMode) {
+        $cmLow = $colorMode.ToLowerInvariant()
+        foreach ($bm in @($badModes)) {
+            if ($bm -and $cmLow.Contains(([string]$bm).ToLowerInvariant())) {
+                return @{ Allowed = $false; Reason = "Not supported in $colorMode color mode."; Suggestion = "Convert document to RGB Color." }
+            }
+        }
+    }
+    return @{ Allowed = $true; Reason = $null; Suggestion = $null }
+}
+
+# ============================================================================
 # VAYRO QUIET TRIGGER FLOATING PALETTE + THEME STUDIO + SETTINGS
 # ============================================================================
 function Show-ZauFloatingPalette {
@@ -599,22 +665,16 @@ function Show-ZauFloatingPalette {
         }
     }
 
-    # Resolve current theme (bridge -> local fallback -> Aurora default)
-    $themeResp = $null
-    try { $themeResp = Invoke-ZauBridge -Method GET -Path "/theme" } catch {}
+    # Resolve current theme directly from single GET /catalog response (PERF-001: 1 HTTP call instead of 3)
     $fallbackData = Load-LocalThemeFallback
 
-    $script:activeTheme = if ($themeResp -and $themeResp.theme) {
-        Sanitize-Theme $themeResp.theme
-    } elseif ($catalog.theme) {
+    $script:activeTheme = if ($catalog.theme) {
         Sanitize-Theme $catalog.theme
     } else {
         $fallbackData.theme
     }
 
-    $rawSaved = if ($themeResp -and $null -ne $themeResp.savedCustomThemes) {
-        @($themeResp.savedCustomThemes)
-    } elseif ($null -ne $catalog.savedCustomThemes) {
+    $rawSaved = if ($null -ne $catalog.savedCustomThemes) {
         @($catalog.savedCustomThemes)
     } else {
         @($fallbackData.savedCustomThemes)
@@ -622,6 +682,13 @@ function Show-ZauFloatingPalette {
     $script:savedCustomThemes = New-Object System.Collections.ArrayList
     foreach ($scItem in $rawSaved) {
         if ($null -ne $scItem) { [void]$script:savedCustomThemes.Add($scItem) }
+    }
+
+    $catalogSettings = Get-PropVal $catalog "settings" $null
+    $script:confirmDestructiveActions = [bool](Get-PropVal $catalogSettings "confirmDestructiveActions" $true)
+    $disabledCatSet = @{}
+    foreach ($dc in @(Get-PropVal $catalogSettings "disabledCategories" @())) {
+        if ($dc) { $disabledCatSet[([string]$dc).ToLowerInvariant()] = $true }
     }
 
     # Optional visual QA overrides (non-persistent unless applied)
@@ -653,10 +720,6 @@ function Show-ZauFloatingPalette {
 
     $docSummary = "No open document"
     $liveCtx = $catalog.context
-    try {
-        $ctxResp = Invoke-ZauBridge -Method GET -Path "/context"
-        if ($ctxResp -and $ctxResp.context) { $liveCtx = $ctxResp.context }
-    } catch {}
     if ($liveCtx -and $liveCtx.hasDocument) {
         $docSummary = "$($liveCtx.documentName)  ·  $($liveCtx.width)x$($liveCtx.height)px  ·  $($liveCtx.layerName)"
     }
@@ -855,6 +918,7 @@ function Show-ZauFloatingPalette {
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
@@ -911,13 +975,79 @@ function Show-ZauFloatingPalette {
                                 <ComboBox Name="CategoryCombo" Style="{StaticResource AuroraCombo}" Width="168" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </DockPanel>
 
+                            <!-- INLINE ERROR / FEEDBACK BANNER (UX-001) -->
+                            <Border Name="ErrorBanner" Grid.Row="2" Visibility="Collapsed" CornerRadius="10"
+                                    Background="#33FF454F" BorderBrush="#99FF454F" BorderThickness="1"
+                                    Padding="12,8" Margin="0,0,0,10">
+                                <DockPanel>
+                                    <Border Name="BtnDismissError" DockPanel.Dock="Right" Width="22" Height="22" CornerRadius="6"
+                                            Background="#22FFFFFF" Cursor="Hand" VerticalAlignment="Center" Margin="8,0,0,0">
+                                        <TextBlock Text="×" Foreground="#FFE5E7" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                                    </Border>
+                                    <TextBlock Name="ErrorBannerText" Text="" Foreground="#FFE5E7"
+                                               FontFamily="Segoe UI" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Border>
+
                             <!-- SPACIOUS COMMAND RESULTS -->
-                            <ScrollViewer Name="ResultsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ScrollViewer Name="ResultsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ScrollViewer.Resources>
                                     <Style TargetType="ScrollBar" BasedOn="{StaticResource DarkScrollBar}"/>
                                 </ScrollViewer.Resources>
                                 <StackPanel Name="ResultsPanel" Margin="0,0,4,0"/>
                             </ScrollViewer>
+
+                            <!-- INLINE DESTRUCTIVE CONFIRMATION OVERLAY (BUG-002) -->
+                            <Border Name="ConfirmOverlay" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed"
+                                    Background="#CC0B0F1A" CornerRadius="14" Padding="24">
+                                <Border VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440"
+                                        Background="#1A2133" BorderBrush="#88FF454F" BorderThickness="1.2" CornerRadius="14" Padding="20">
+                                    <StackPanel>
+                                        <TextBlock Name="ConfirmTitleText" Text="Confirm Destructive Action"
+                                                   FontFamily="Segoe UI" FontWeight="Bold" FontSize="15" Foreground="#FFF2F6FF" Margin="0,0,0,6"/>
+                                        <TextBlock Name="ConfirmBodyText" Text="" FontFamily="Segoe UI" FontSize="12.5"
+                                                   Foreground="#C4D0E8" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Border Name="BtnConfirmCancel" CornerRadius="8" Padding="14,7" Margin="0,0,8,0"
+                                                    Background="#26FFFFFF" Cursor="Hand">
+                                                <TextBlock Text="Cancel (Esc)" FontFamily="Segoe UI" FontSize="12" Foreground="#DCE4F4"/>
+                                            </Border>
+                                            <Border Name="BtnConfirmProceed" CornerRadius="8" Padding="14,7"
+                                                    Background="#E53945" Cursor="Hand">
+                                                <TextBlock Text="Confirm (Enter)" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
+
+                            <!-- INLINE TEXT INPUT OVERLAY FOR RENAME LAYER (BUG-003) -->
+                            <Border Name="InputOverlay" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed"
+                                    Background="#CC0B0F1A" CornerRadius="14" Padding="24">
+                                <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="420"
+                                        Background="#1A2133" BorderBrush="#884EA5FF" BorderThickness="1.2" CornerRadius="14" Padding="20">
+                                    <StackPanel>
+                                        <TextBlock Name="InputTitleText" Text="Rename Layer"
+                                                   FontFamily="Segoe UI" FontWeight="Bold" FontSize="15" Foreground="#FFF2F6FF" Margin="0,0,0,6"/>
+                                        <TextBlock Name="InputPromptText" Text="Enter a new name:" FontFamily="Segoe UI" FontSize="12"
+                                                   Foreground="#9AA8C4" Margin="0,0,0,10"/>
+                                        <Border Background="#111624" BorderBrush="#4EA5FF" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,16">
+                                            <TextBox Name="InputPromptBox" Background="Transparent" BorderThickness="0"
+                                                     Foreground="#F4F7FF" CaretBrush="#4EA5FF" FontFamily="Segoe UI" FontSize="13.5"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Border Name="BtnInputCancel" CornerRadius="8" Padding="14,7" Margin="0,0,8,0"
+                                                    Background="#26FFFFFF" Cursor="Hand">
+                                                <TextBlock Text="Cancel (Esc)" FontFamily="Segoe UI" FontSize="12" Foreground="#DCE4F4"/>
+                                            </Border>
+                                            <Border Name="BtnInputSubmit" CornerRadius="8" Padding="14,7"
+                                                    Background="#4EA5FF" Cursor="Hand">
+                                                <TextBlock Text="Apply (Enter)" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="12" Foreground="#0B1020"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
                         </Grid>
 
                         <!-- ALTERNATE VIEW: BUILT-IN WPF ZAU THEME STUDIO -->
@@ -1143,6 +1273,34 @@ function Show-ZauFloatingPalette {
     $btnStudioSave    = $win.FindName("BtnStudioSaveCustom")
     $btnStudioCancel  = $win.FindName("BtnStudioCancel")
     $btnStudioApply   = $win.FindName("BtnStudioApply")
+    $errorBanner      = $win.FindName("ErrorBanner")
+    $errorBannerText  = $win.FindName("ErrorBannerText")
+    $btnDismissError  = $win.FindName("BtnDismissError")
+    $confirmOverlay   = $win.FindName("ConfirmOverlay")
+    $confirmTitleText = $win.FindName("ConfirmTitleText")
+    $confirmBodyText  = $win.FindName("ConfirmBodyText")
+    $btnConfirmCancel = $win.FindName("BtnConfirmCancel")
+    $btnConfirmProceed= $win.FindName("BtnConfirmProceed")
+    $inputOverlay     = $win.FindName("InputOverlay")
+    $inputTitleText   = $win.FindName("InputTitleText")
+    $inputPromptText  = $win.FindName("InputPromptText")
+    $inputPromptBox   = $win.FindName("InputPromptBox")
+    $btnInputCancel   = $win.FindName("BtnInputCancel")
+    $btnInputSubmit   = $win.FindName("BtnInputSubmit")
+
+    $script:pendingConfirmCmd = $null
+    $script:pendingInputCmd   = $null
+
+    $showErrorBanner = {
+        param([string]$Msg)
+        $errorBannerText.Text = $Msg
+        $errorBanner.Visibility = "Visible"
+    }
+    $hideErrorBanner = {
+        $errorBanner.Visibility = "Collapsed"
+        $errorBannerText.Text = ""
+    }
+    $btnDismissError.Add_MouseLeftButtonDown({ & $hideErrorBanner })
 
     $docText.Text = $docSummary
 
@@ -1341,15 +1499,95 @@ function Show-ZauFloatingPalette {
         }
     }
 
+    $dispatchCommand = {
+        param($Cmd, [string]$InputValue = $null, [bool]$SkipConfirm = $false)
+        & $hideErrorBanner
+        $body = @{
+            commandId = $Cmd.id
+            skipConfirmation = $SkipConfirm
+        }
+        if ($null -ne $InputValue) {
+            $body.inputValue = $InputValue
+        }
+        try {
+            $resp = Invoke-ZauBridge -Method POST -Path "/execute" -Body $body
+            $execRes = if ($resp -and $resp.response) { $resp.response } else { $resp }
+            if ($execRes -and $execRes.ok -eq $true) {
+                $win.Close()
+                [void][ZauWin32]::SetForegroundWindow($psHwnd)
+                return
+            }
+            $errMsg = if ($execRes -and $execRes.error) { [string]$execRes.error } else { "Command failed to execute in Photoshop." }
+            $sugMsg = if ($execRes -and $execRes.suggestion) { " " + [string]$execRes.suggestion } else { "" }
+            & $showErrorBanner "$($Cmd.name): $errMsg$sugMsg"
+        } catch {
+            & $showErrorBanner "$($Cmd.name): $($_.Exception.Message)"
+        }
+    }
+
+    $closeConfirmModal = {
+        $script:pendingConfirmCmd = $null
+        $confirmOverlay.Visibility = "Collapsed"
+        $searchBox.Focus()
+    }
+    $closeInputModal = {
+        $script:pendingInputCmd = $null
+        $inputOverlay.Visibility = "Collapsed"
+        $searchBox.Focus()
+    }
+
+    $btnConfirmCancel.Add_MouseLeftButtonDown({ & $closeConfirmModal })
+    $btnConfirmProceed.Add_MouseLeftButtonDown({
+        if ($null -ne $script:pendingConfirmCmd) {
+            $targetCmd = $script:pendingConfirmCmd
+            & $closeConfirmModal
+            & $dispatchCommand $targetCmd $null $true
+        }
+    })
+    $btnInputCancel.Add_MouseLeftButtonDown({ & $closeInputModal })
+    $btnInputSubmit.Add_MouseLeftButtonDown({
+        if ($null -ne $script:pendingInputCmd) {
+            $targetCmd = $script:pendingInputCmd
+            $val = $inputPromptBox.Text.Trim()
+            if ([string]::IsNullOrWhiteSpace($val)) {
+                & $showErrorBanner "Please enter a non-empty value."
+                return
+            }
+            & $closeInputModal
+            & $dispatchCommand $targetCmd $val $true
+        }
+    })
+
     $executeSelected = {
         $idx = $script:selectedIndex
         if ($idx -ge 0 -and $idx -lt $script:filtered.Count) {
             $cmd = $script:filtered[$idx]
-            $win.Close()
-            [void][ZauWin32]::SetForegroundWindow($psHwnd)
-            try {
-                [void](Invoke-ZauBridge -Method POST -Path "/execute" -Body @{ commandId = $cmd.id })
-            } catch {}
+            $avail = Test-CommandAvailability -Cmd $cmd -Context $liveCtx
+            if (-not $avail.Allowed) {
+                $sug = if ($avail.Suggestion) { " $($avail.Suggestion)" } else { "" }
+                & $showErrorBanner "$($cmd.name): $($avail.Reason)$sug"
+                return
+            }
+            if ([bool](Get-PropVal $cmd "requiresInput" $false)) {
+                $script:pendingInputCmd = $cmd
+                $inputTitleText.Text = [string]$cmd.name
+                $inputPromptText.Text = [string](Get-PropVal $cmd "inputPrompt" "Enter value:")
+                $defaultVal = if ($liveCtx -and $liveCtx.layerName) { [string]$liveCtx.layerName } else { "" }
+                $inputPromptBox.Text = $defaultVal
+                $inputOverlay.Visibility = "Visible"
+                $inputPromptBox.Focus()
+                $inputPromptBox.SelectAll()
+                return
+            }
+            if ([bool](Get-PropVal $cmd "destructive" $false) -and $script:confirmDestructiveActions) {
+                $script:pendingConfirmCmd = $cmd
+                $confirmTitleText.Text = "Confirm: $($cmd.name)"
+                $tip = [string](Get-PropVal $cmd "nonDestructiveTip" "This action modifies your document and cannot be undone once flattened or committed.")
+                $confirmBodyText.Text = $tip
+                $confirmOverlay.Visibility = "Visible"
+                return
+            }
+            & $dispatchCommand $cmd $null $false
         }
     }
 
@@ -1360,17 +1598,20 @@ function Show-ZauFloatingPalette {
 
         $scored = @()
         foreach ($cmd in $allCommands) {
+            $catLow = ([string]$cmd.category).ToLowerInvariant()
+            if ($disabledCatSet.ContainsKey($catLow)) { continue }
             if ($script:navFilter -eq "favorites" -and -not $favSet.ContainsKey($cmd.id)) { continue }
             if ($script:navFilter -eq "recent" -and -not $recSet.ContainsKey($cmd.id)) { continue }
-            if ($script:categoryFilter -ne "all" -and ([string]$cmd.category).ToLowerInvariant() -ne $script:categoryFilter) { continue }
+            if ($script:categoryFilter -ne "all" -and $catLow -ne $script:categoryFilter) { continue }
 
             $sc = Get-MatchScore -Cmd $cmd -RawQuery $q -FavSet $favSet -RecSet $recSet
             if ($sc -gt 0) {
                 $scored += [PSCustomObject]@{ Score = $sc; Cmd = $cmd }
             }
         }
+        # UX-001: Remove 30-item browse truncation so all matching commands remain accessible
         $script:filtered = @(
-            $scored | Sort-Object -Property @{ Expression = "Score"; Descending = $true } | Select-Object -First 30 | ForEach-Object { $_.Cmd }
+            $scored | Sort-Object -Property @{ Expression = "Score"; Descending = $true } | ForEach-Object { $_.Cmd }
         )
 
         $resultsPanel.Children.Clear()
@@ -1413,12 +1654,14 @@ function Show-ZauFloatingPalette {
         for ($i = 0; $i -lt $script:filtered.Count; $i++) {
             $cmd = $script:filtered[$i]
             $rowIdx = $i
+            $cmdAvail = Test-CommandAvailability -Cmd $cmd -Context $liveCtx
 
             $ring = New-Object System.Windows.Controls.Border
             $ring.CornerRadius = New-Object System.Windows.CornerRadius($rowRad)
             $ring.Padding = New-Object System.Windows.Thickness(1.4)
             $ring.Margin = New-Object System.Windows.Thickness(0, 0, 0, $rowGap)
             $ring.Cursor = [System.Windows.Input.Cursors]::Hand
+            $ring.Opacity = if ($cmdAvail.Allowed) { 1.0 } else { 0.52 }
 
             $inner = New-Object System.Windows.Controls.Border
             $inner.CornerRadius = New-Object System.Windows.CornerRadius([Math]::Max(8, $rowRad - 1.2))
@@ -1475,10 +1718,15 @@ function Show-ZauFloatingPalette {
             $metaTb = New-Object System.Windows.Controls.TextBlock
             $crumb = Get-CategoryBreadcrumb $cmd
             $descTxt = [string](Get-PropVal $cmd "description" "")
-            $metaTb.Text = if ($descTxt) { "$crumb   ·   $descTxt" } else { $crumb }
+            if (-not $cmdAvail.Allowed) {
+                $metaTb.Text = "Unavailable: $($cmdAvail.Reason)"
+                $metaTb.Foreground = New-SolidBrush "#FF8A8A" 0.95
+            } else {
+                $metaTb.Text = if ($descTxt) { "$crumb   ·   $descTxt" } else { $crumb }
+                $metaTb.Foreground = New-SolidBrush $mutedHex 0.88
+            }
             $metaTb.FontFamily = New-Object System.Windows.Media.FontFamily("Segoe UI")
             $metaTb.FontSize = 11.5
-            $metaTb.Foreground = New-SolidBrush $mutedHex 0.88
             $metaTb.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
             $metaTb.TextTrimming = "CharacterEllipsis"
             [void]$centerStack.Children.Add($metaTb)
@@ -1548,16 +1796,13 @@ function Show-ZauFloatingPalette {
             $ring.Child = $inner
             $ring.Tag = $rowIdx
 
+            # UX-001: Single-click execution parity with UXP panel
             $ring.Add_MouseLeftButtonDown({
                 param($sender, $ev)
                 $idxClicked = [int]$sender.Tag
-                if ($ev.ClickCount -ge 2) {
-                    $script:selectedIndex = $idxClicked
-                    & $executeSelected
-                } else {
-                    $script:selectedIndex = $idxClicked
-                    & $updateSelectionVisuals
-                }
+                $script:selectedIndex = $idxClicked
+                & $updateSelectionVisuals
+                & $executeSelected
             })
             $ring.Add_MouseEnter({
                 param($sender, $ev)
@@ -2063,12 +2308,39 @@ function Show-ZauFloatingPalette {
         param($s, $e)
         if ($e.Key -eq "Escape") {
             $e.Handled = $true
-            if ($script:studioOpen) {
+            if ($null -ne $script:pendingConfirmCmd) {
+                & $closeConfirmModal
+            } elseif ($null -ne $script:pendingInputCmd) {
+                & $closeInputModal
+            } elseif ($script:studioOpen) {
                 $script:activeTheme = Clone-Theme $script:committedTheme
                 & $setStudioOpen $false
             } else {
                 $win.Close()
                 [void][ZauWin32]::SetForegroundWindow($psHwnd)
+            }
+            return
+        }
+        if ($null -ne $script:pendingConfirmCmd) {
+            if ($e.Key -eq "Return") {
+                $e.Handled = $true
+                $targetCmd = $script:pendingConfirmCmd
+                & $closeConfirmModal
+                & $dispatchCommand $targetCmd $null $true
+            }
+            return
+        }
+        if ($null -ne $script:pendingInputCmd) {
+            if ($e.Key -eq "Return") {
+                $e.Handled = $true
+                $targetCmd = $script:pendingInputCmd
+                $val = $inputPromptBox.Text.Trim()
+                if ([string]::IsNullOrWhiteSpace($val)) {
+                    & $showErrorBanner "Please enter a non-empty value."
+                    return
+                }
+                & $closeInputModal
+                & $dispatchCommand $targetCmd $val $true
             }
             return
         }

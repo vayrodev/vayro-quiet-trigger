@@ -8,8 +8,8 @@
  */
 'use strict';
 
-const { getPhotoshop } = require('./psEnv');
-const { getCurrentContext, evaluateCommandAvailability } = require('./contextDetector');
+const { getPhotoshop } = require('./psEnv.js');
+const { getCurrentContext, evaluateCommandAvailability, refreshMaskStateAsync, MASK_STATE } = require('./contextDetector.js');
 
 /**
  * Wraps an operation inside Photoshop's required core.executeAsModal().
@@ -49,8 +49,17 @@ async function playDescriptors(commandName, descriptors, options = {}) {
       });
       if (Array.isArray(result)) {
         const errEntry = result.find((r) => r && r._obj === 'error');
-        if (errEntry && errEntry.message) {
-          throw new Error(errEntry.message);
+        if (errEntry) {
+          const err = new Error(
+            errEntry.message ||
+              (typeof errEntry.result === 'number'
+                ? `Photoshop command failed (code ${errEntry.result}).`
+                : 'Photoshop command failed.')
+          );
+          if (typeof errEntry.result === 'number') {
+            err.code = errEntry.result;
+          }
+          throw err;
         }
       }
       return result;
@@ -213,10 +222,21 @@ class CommandExecutor {
     this.confirmDestructive = options.confirmDestructive || null;
     this.requestInput = options.requestInput || null;
     this.onExecuted = options.onExecuted || null;
+    this._inFlight = false;
   }
 
   async execute(command, overrides = {}) {
-    const context = overrides.context || getCurrentContext();
+    let context = overrides.context || getCurrentContext();
+    if (
+      !overrides.context &&
+      command &&
+      command.requiresLayerMask &&
+      context.hasDocument &&
+      context.hasActiveLayer
+    ) {
+      await refreshMaskStateAsync();
+      context = getCurrentContext();
+    }
     const check = evaluateCommandAvailability(command, context);
 
     if (!check.allowed) {
@@ -229,79 +249,161 @@ class CommandExecutor {
       };
     }
 
-    let inputValue = overrides.inputValue;
-    if (command.requiresInput && inputValue === undefined && typeof this.requestInput === 'function') {
-      inputValue = await this.requestInput(command, context);
-      if (inputValue === null || inputValue === undefined) {
-        return {
-          ok: false,
-          cancelled: true,
-          commandId: command.id,
-          message: 'Cancelled by user.',
-        };
-      }
-    }
-
-    const settings = this.getSettings() || {};
-    const shouldConfirm = Boolean(
-      command.destructive &&
-      settings.confirmDestructiveActions !== false &&
-      !overrides.skipConfirmation
-    );
-
-    if (shouldConfirm && typeof this.confirmDestructive === 'function') {
-      const confirmed = await this.confirmDestructive(command, context);
-      if (!confirmed) {
-        return {
-          ok: false,
-          cancelled: true,
-          commandId: command.id,
-          message: 'Cancelled by user.',
-        };
-      }
-    }
-
-    try {
-      const result = await command.handler({
-        context,
-        inputValue,
-        executeModal,
-        playDescriptors,
-        selectTool,
-        playMenuItem,
-        performMenuCommand,
-        performMenuByTitle,
-        runFilterDialog,
-        createAdjustmentLayer,
-        ps: getPhotoshop(),
-      });
-
-      if (typeof this.onExecuted === 'function') {
-        this.onExecuted(command, context);
-      }
-
+    if (this._inFlight) {
       return {
-        ok: true,
-        commandId: command.id,
-        commandName: command.name,
-        result,
+        ok: false,
+        busy: true,
+        commandId: command ? command.id : null,
+        error: 'Another command is currently running in Photoshop.',
       };
-    } catch (err) {
-      const message = err && err.message ? err.message : String(err);
-      // User pressing Cancel inside a native Photoshop filter dialog is not a crash
-      if (message.toLowerCase().includes('cancel') || message.includes('user cancelled')) {
-        return {
-          ok: false,
-          cancelled: true,
-          commandId: command.id,
-          message: 'Dialog cancelled.',
-        };
-      }
+    }
+
+    const isValidDocId = (val) => typeof val === 'number' && Number.isInteger(val) && val > 0;
+    const rawContextDocId = context ? context.documentId : null;
+    if (
+      command.requiresDocument &&
+      rawContextDocId !== null &&
+      rawContextDocId !== undefined &&
+      !isValidDocId(rawContextDocId)
+    ) {
       return {
         ok: false,
         commandId: command.id,
-        error: message,
+        error: 'Unable to verify active document identity (invalid document ID).',
       };
+    }
+    const intendedDocumentId = isValidDocId(rawContextDocId) ? rawContextDocId : null;
+
+    this._inFlight = true;
+    try {
+      let promptedUser = false;
+      let inputValue = overrides.inputValue;
+      if (command.requiresInput && inputValue === undefined && typeof this.requestInput === 'function') {
+        promptedUser = true;
+        inputValue = await this.requestInput(command, context);
+        if (inputValue === null || inputValue === undefined) {
+          return {
+            ok: false,
+            cancelled: true,
+            commandId: command.id,
+            message: 'Cancelled by user.',
+          };
+        }
+      }
+
+      const settings = this.getSettings() || {};
+      const shouldConfirm = Boolean(
+        command.destructive &&
+        settings.confirmDestructiveActions !== false &&
+        !overrides.skipConfirmation
+      );
+
+      if (shouldConfirm && typeof this.confirmDestructive === 'function') {
+        promptedUser = true;
+        const confirmed = await this.confirmDestructive(command, context);
+        if (!confirmed) {
+          return {
+            ok: false,
+            cancelled: true,
+            commandId: command.id,
+            message: 'Cancelled by user.',
+          };
+        }
+      }
+
+      const ps = getPhotoshop();
+      let executionContext = context;
+      if (command.requiresDocument && ps && ps.app) {
+        const activeDoc = ps.app.activeDocument;
+        if (!activeDoc) {
+          return {
+            ok: false,
+            commandId: command.id,
+            error: 'Target document was closed before execution.',
+          };
+        }
+        if (
+          intendedDocumentId !== null &&
+          typeof activeDoc.id === 'number' &&
+          activeDoc.id !== intendedDocumentId
+        ) {
+          return {
+            ok: false,
+            commandId: command.id,
+            error: `Active document changed before execution (expected document ID ${intendedDocumentId}, found ${activeDoc.id}).`,
+          };
+        }
+        if (promptedUser && !overrides.context) {
+          executionContext = getCurrentContext();
+          const recheck = evaluateCommandAvailability(command, executionContext);
+          if (!recheck.allowed) {
+            return {
+              ok: false,
+              blocked: true,
+              commandId: command.id,
+              error: recheck.reason,
+              suggestion: recheck.suggestion || null,
+            };
+          }
+        }
+      }
+
+      try {
+        const result = await command.handler({
+          context: executionContext,
+          inputValue,
+          executeModal,
+          playDescriptors,
+          selectTool,
+          playMenuItem,
+          performMenuCommand,
+          performMenuByTitle,
+          runFilterDialog,
+          createAdjustmentLayer,
+          ps,
+        });
+
+        if (typeof this.onExecuted === 'function') {
+          try {
+            await this.onExecuted(command, executionContext);
+          } catch (hookErr) {
+            console.warn(
+              '[Quiet Trigger] Post-execution hook warning:',
+              hookErr && hookErr.message ? hookErr.message : hookErr
+            );
+          }
+        }
+
+        return {
+          ok: true,
+          commandId: command.id,
+          commandName: command.name,
+          result,
+        };
+      } catch (err) {
+        const message = err && err.message ? err.message : String(err);
+        const code = err && (typeof err.code === 'number' ? err.code : err.number);
+        // User pressing Cancel inside a native Photoshop filter dialog returns -128 (or localized cancel text)
+        if (
+          code === -128 ||
+          message.toLowerCase().includes('cancel') ||
+          message.includes('user cancelled')
+        ) {
+          return {
+            ok: false,
+            cancelled: true,
+            commandId: command.id,
+            message: 'Dialog cancelled.',
+          };
+        }
+        return {
+          ok: false,
+          commandId: command.id,
+          error: message,
+        };
+      }
+    } finally {
+      this._inFlight = false;
     }
   }
 }

@@ -14,7 +14,7 @@
 'use strict';
 
 const { getUXP } = require('./src/core/psEnv.js');
-const { getCurrentContext, subscribeContextChanges } = require('./src/core/contextDetector.js');
+const { getCurrentContext, refreshMaskStateAsync, invalidateMaskCache, subscribeContextChanges } = require('./src/core/contextDetector.js');
 const { CommandExecutor } = require('./src/core/commandExecutor.js');
 const { createDefaultRegistry } = require('./src/commands/index.js');
 const { SearchEngine } = require('./src/search/searchEngine.js');
@@ -63,7 +63,27 @@ function initBackgroundCore() {
 async function _doInitBackgroundCore() {
   const registry = createDefaultRegistry();
   const searchEngine = new SearchEngine(registry.getAll());
-  const storage = new StorageManager();
+  let bridgeClient = null;
+  const storage = new StorageManager(null, {
+    onExternalPairingChanged: (nextSettings) => {
+      if (bridgeClient && nextSettings.bridgeEnabled && nextSettings.bridgeToken) {
+        bridgeClient.configure({
+          enabled: true,
+          port: nextSettings.bridgePort,
+          token: nextSettings.bridgeToken,
+        });
+      }
+      if (uiState && uiState.settingsUI && uiState.settingsUI.isVisible()) {
+        uiState.settingsUI.render();
+      }
+    },
+    onPersistenceError: (saveResult) => {
+      writeDiagnosticLog(`Storage persistence warning: ${saveResult && saveResult.error ? saveResult.error : 'in-memory only'}`);
+      if (uiState && uiState.consoleUI) {
+        uiState.consoleUI.setStatus('Settings could not be saved to disk (in-memory only).', 'error', 5000);
+      }
+    },
+  });
   await storage.load();
 
   const executor = new CommandExecutor({
@@ -82,14 +102,25 @@ async function _doInitBackgroundCore() {
     },
     onExecuted: async (cmd) => {
       await storage.recordRecent(cmd.id);
+      invalidateMaskCache();
+      if (cmd && (cmd.id === 'layer.createMask' || cmd.id === 'layer.applyMask' || cmd.requiresLayerMask)) {
+        await refreshMaskStateAsync();
+      }
+      if (bridgeClient) {
+        bridgeClient.pushContext();
+      }
     },
   });
 
-  const bridgeClient = new BridgeClient({
+  bridgeClient = new BridgeClient({
     onExecuteCommand: async (commandId, options = {}) => {
       const cmd = registry.getById(commandId);
       if (!cmd) return { ok: false, error: `Command "${commandId}" not found.` };
-      const freshCtx = getCurrentContext();
+      let freshCtx = getCurrentContext();
+      if (cmd.requiresLayerMask && freshCtx.hasDocument && freshCtx.hasActiveLayer) {
+        await refreshMaskStateAsync();
+        freshCtx = getCurrentContext();
+      }
       if (uiState && uiState.consoleUI) {
         uiState.consoleUI.setContext(freshCtx);
         const res = await uiState.consoleUI.executeCommand(cmd, { ...options, context: freshCtx });
@@ -110,15 +141,7 @@ async function _doInitBackgroundCore() {
       }
     },
     onThemeUpdate: async (nextTheme, nextSavedCustom) => {
-      const saved = await storage.setAuroraTheme(nextTheme);
-      if (Array.isArray(nextSavedCustom)) {
-        for (const ct of nextSavedCustom) {
-          if (ct && ct.name && ct.theme) {
-            await storage.saveCustomTheme(ct.name, ct.theme);
-          }
-        }
-        await storage.setAuroraTheme(saved);
-      }
+      const saved = await storage.applyThemeSync(nextTheme, nextSavedCustom);
       if (uiState && uiState.consoleUI) {
         uiState.consoleUI.setContext(getCurrentContext());
         uiState.consoleUI.applyAuroraTheme(saved);
@@ -134,11 +157,14 @@ async function _doInitBackgroundCore() {
       }
       return storage.getFavorites();
     },
+    onGetContextSnapshot: () => ({
+      favorites: storage.getFavorites(),
+      recentCommands: storage.getRecentCommands(),
+      context: getCurrentContext(),
+    }),
     onGetCatalog: () => {
       const freshCtx = getCurrentContext();
-      if (uiState && uiState.consoleUI) {
-        uiState.consoleUI.setContext(freshCtx);
-      }
+      const s = storage.getSettings();
       return {
         commands: registry.getAll().map((c) => ({
           id: c.id,
@@ -150,16 +176,48 @@ async function _doInitBackgroundCore() {
           aliases: c.aliases || [],
           shortcut: c.shortcut || null,
           destructive: Boolean(c.destructive),
+          nonDestructiveTip: c.nonDestructiveTip || null,
+          requiresDocument: Boolean(c.requiresDocument),
+          requiresLayer: Boolean(c.requiresLayer),
+          requiresMultipleLayers: Boolean(c.requiresMultipleLayers),
+          requiresSingleLayer: Boolean(c.requiresSingleLayer),
+          requiresUnlockedLayer: Boolean(c.requiresUnlockedLayer),
+          requiresPixelOrSmartObject: Boolean(c.requiresPixelOrSmartObject),
+          requiresPixelLayer: Boolean(c.requiresPixelLayer),
+          requiresSelection: Boolean(c.requiresSelection),
+          requiresGroupLayer: Boolean(c.requiresGroupLayer),
+          requiresLayerMask: Boolean(c.requiresLayerMask),
+          unsupportedColorModes: Array.isArray(c.unsupportedColorModes) ? c.unsupportedColorModes : null,
+          requiresInput: Boolean(c.requiresInput),
+          inputPrompt: c.inputPrompt || null,
+          inputPlaceholder: c.inputPlaceholder || null,
         })),
         favorites: storage.getFavorites(),
         recentCommands: storage.getRecentCommands(),
         context: freshCtx,
         theme: storage.getAuroraTheme(),
         savedCustomThemes: storage.getSavedCustomThemes(),
+        settings: {
+          confirmDestructiveActions: Boolean(s.confirmDestructiveActions),
+          disabledCategories: Array.isArray(s.disabledCategories) ? [...s.disabledCategories] : [],
+          defaultSearchCategory: s.defaultSearchCategory || 'All',
+        },
+      };
+    },
+    onBeforeReconnect: async () => {
+      await storage.syncExternalPairing();
+      const s = storage.getSettings();
+      return {
+        enabled: Boolean(s.bridgeEnabled),
+        port: 47821,
+        token: s.bridgeToken || '',
       };
     },
     onStatusChange: (status) => {
       writeDiagnosticLog(`Bridge status=${status.status} err=${status.lastError || 'none'}`);
+      if (status.status === 'error') {
+        storage.syncExternalPairing().catch(() => {});
+      }
       if (uiState && uiState.consoleUI) {
         uiState.consoleUI.setBridgeConnected(status.status === 'connected');
       }
@@ -233,7 +291,8 @@ async function _doMountPanelUI() {
     },
     onCommitTheme: async (savedTheme) => {
       if (consoleUI) consoleUI.applyAuroraTheme(savedTheme);
-      core.bridgeClient.pushTheme(savedTheme, core.storage.getSavedCustomThemes());
+      const pushRes = core.bridgeClient.pushTheme(savedTheme, core.storage.getSavedCustomThemes());
+      return { bridgeDispatched: Boolean(pushRes && pushRes.dispatched) };
     },
     onStateChanged: (opts = {}) => {
       consoleUI.applyAuroraTheme(core.storage.getAuroraTheme());
@@ -257,11 +316,19 @@ async function _doMountPanelUI() {
     executor: core.executor,
     storage: core.storage,
     settingsUI,
+    onFavoritesChanged: () => core.bridgeClient.pushContext(),
   });
 
   consoleUI.initFromSettings();
   consoleUI.setContext(getCurrentContext());
   consoleUI.setBridgeConnected(core.bridgeClient.getStatus().status === 'connected');
+  refreshMaskStateAsync()
+    .then((res) => {
+      if (res && !res.stale && uiState && uiState.consoleUI) {
+        uiState.consoleUI.setContext(getCurrentContext());
+      }
+    })
+    .catch(() => {});
   consoleUI.setStatus(`${core.registry.size()} ready`);
 
   uiState = { consoleUI, settingsUI };

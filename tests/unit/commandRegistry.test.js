@@ -8,7 +8,11 @@ test('CommandRegistry loads all 8 categories with unique IDs and real handlers',
   const registry = createDefaultRegistry();
   const all = registry.getAll();
 
-  assert.ok(all.length >= 90, `Expected >= 90 commands, got ${all.length}`);
+  assert.equal(all.length, 98, `Expected exactly 98 commands, got ${all.length}`);
+
+  const applyMask = registry.getById('layer.applyMask');
+  assert.ok(applyMask);
+  assert.equal(applyMask.requiresLayerMask, true, 'layer.applyMask must require an active layer mask');
 
   const ids = new Set();
   for (const cmd of all) {

@@ -2,6 +2,14 @@
 
 Run the applicable sections of this checklist before completing any development phase (`ENGINEERING/MASTER_RULES.md`, Steps 7–10). Never mark a check `VERIFIED` unless actually executed in that phase; mark unrun items `NOT EXECUTED` or `BLOCKED` with explicit reason.
 
+> **Phase 01 Recovery Gate Snapshot (`2026-11-26`)**:
+> - **Gate 1 (Scope/Git Safety)**: `VERIFIED` (`main` untouched at `fbab544`, Phase 0 commit `e0aaae7`, `dist/` & backups untouched, zero credentials, zero unapproved deps).
+> - **Gate 2 (Automated Tests/Syntax/Secrets)**: `VERIFIED` (`36/36` PASS on Node `v26.12.1` & `v24.20.0`, `33/33` JS OK, `6/6` PS1 OK, `4/4` JSON OK, Gitleaks `0 leaks`).
+> - **Gate 3 (IDs & Persistence)**: `VERIFIED` in automated tests (`BUG-001` deep-equal + 3× reload + import/export, `BUG-007` external pairing survival, `BUG-009` authoritative delete sync); live Photoshop restart reload `RUNTIME-UNVERIFIED`.
+> - **Gate 4 (UXP / Execution)**: Automated execution guards & `DOM-001`/`CTX-001` logic `VERIFIED` in mocked tests; live multi-doc Photoshop `26.8` flip, mask detection, and UI keyboard/accessibility items remain `NOT EXECUTED` / deferred to Phases 05–06.
+> - **Gate 5 (Companion/Bridge Security)**: Bidirectional `BridgeClient` sync `VERIFIED`; `SEC-001`/`BUG-002`/`BUG-003`/`BUG-004`/`ARCH-001` remain deferred to Phases 02–04.
+> - **Gate 6 (Packaging)**: Isolated temp-dir `.ccx` build (`35/35` unique entries, `9/9` icons) & `manifestAssets.test.js` `VERIFIED`; live UDT load `RUNTIME-UNVERIFIED`; installer/uninstaller items deferred to Phase 10.
+
 ---
 
 ## Gate 1 — Scope, Governance & Git Safety (Every Phase)

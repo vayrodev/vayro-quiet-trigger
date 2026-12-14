@@ -41,6 +41,50 @@ function fuzzySubsequenceScore(query, target) {
   return 20 + maxConsecutive * 4 + wordStarts * 5 + Math.round(tightness * 15) - Math.min(firstMatchIdx, 15);
 }
 
+/**
+ * Computes a gentle context-aware ranking boost without hiding any command (Phase 07).
+ * Returns 0 when no context is supplied so calls without context remain 100% deterministic.
+ */
+function computeContextBoost(cmd, context) {
+  if (!cmd || !context || typeof context !== 'object') return 0;
+
+  let boost = 0;
+
+  if (!context.hasDocument) {
+    if (cmd.id === 'doc.new' || cmd.id === 'doc.open') boost += 12;
+    else if (cmd.requiresDocument) boost -= 6;
+    return boost;
+  }
+
+  if (context.hasSelection) {
+    if (cmd.requiresSelection || cmd.id === 'selection.deselect' || cmd.id === 'doc.cropToSelection') {
+      boost += 12;
+    } else if (cmd.id === 'layer.createMask') {
+      boost += 6;
+    }
+  }
+
+  if (context.hasLayerMask || context.layerMaskState === 'PRESENT') {
+    if (cmd.requiresLayerMask) boost += 14;
+  }
+
+  if (context.isGroupLayer) {
+    if (cmd.requiresGroupLayer || cmd.id === 'layer.ungroup') boost += 14;
+  }
+
+  if (typeof context.selectedLayerCount === 'number' && context.selectedLayerCount >= 2) {
+    if (cmd.requiresMultipleLayers || cmd.id === 'layer.group') boost += 12;
+  }
+
+  if (context.isSmartObject || context.isTextLayer) {
+    if (cmd.id === 'layer.rasterize') boost += 8;
+  } else if (context.isPixelLayer && cmd.id === 'layer.convertToSmartObject') {
+    boost += 4;
+  }
+
+  return boost;
+}
+
 class SearchEngine {
   constructor(commands = []) {
     this._index = [];
@@ -55,6 +99,11 @@ class SearchEngine {
       const descNorm = normalizeText(cmd.description || '');
       const keywordsNorm = (cmd.keywords || []).map(normalizeText);
       const aliasesNorm = (cmd.aliases || []).map(normalizeText);
+      const acronym = nameNorm
+        .split(' ')
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('');
       const allTokensText = [nameNorm, categoryNorm, subNorm, ...keywordsNorm, ...aliasesNorm, descNorm].join(' ');
       return {
         command: cmd,
@@ -64,6 +113,7 @@ class SearchEngine {
         descNorm,
         keywordsNorm,
         aliasesNorm,
+        acronym,
         allTokensText,
       };
     });
@@ -139,6 +189,15 @@ class SearchEngine {
       }
     }
 
+    // 5b. Acronym intelligence (e.g. "gb" -> Gaussian Blur, "fch" -> Flip Canvas Horizontal)
+    if (queryNorm.length >= 2 && !queryNorm.includes(' ') && entry.acronym) {
+      if (entry.acronym === queryNorm) {
+        best = Math.max(best, 92);
+      } else if (entry.acronym.startsWith(queryNorm)) {
+        best = Math.max(best, 76);
+      }
+    }
+
     // 6. Fuzzy subsequence on name
     if (best === 0 && queryNorm.length >= 2) {
       const fz = fuzzySubsequenceScore(queryNorm, entry.nameNorm);
@@ -172,6 +231,7 @@ class SearchEngine {
       favorites = [],
       recentCommands = [],
       disabledCategories = [],
+      context = null,
       limit = 50,
     } = options;
 
@@ -216,7 +276,7 @@ class SearchEngine {
       const baseScore = this._scoreItem(entry, queryNorm, extraTerms);
       if (baseScore <= 0) continue;
 
-      let finalScore = baseScore;
+      let finalScore = baseScore + computeContextBoost(cmd, context);
       if (isFavorite) finalScore += 14;
       if (isRecent) {
         const recIdx = recentOrder.get(cmd.id);
@@ -238,4 +298,5 @@ class SearchEngine {
 module.exports = {
   SearchEngine,
   fuzzySubsequenceScore,
+  computeContextBoost,
 };

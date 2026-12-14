@@ -10,7 +10,8 @@
 'use strict';
 
 const { CATEGORIES } = require('../commands/index.js');
-const { evaluateCommandAvailability } = require('../core/contextDetector.js');
+const { isUXPEnvironment } = require('../core/psEnv.js');
+const { getCurrentContext, evaluateCommandAvailability } = require('../core/contextDetector.js');
 const { computeCssVariables, sanitizeTheme } = require('../theme/themeSystem.js');
 const { ICONS, getCommandIcon } = require('./icons.js');
 
@@ -34,13 +35,14 @@ function formatBreadcrumb(cmd) {
 }
 
 class ConsoleUI {
-  constructor({ root, registry, searchEngine, executor, storage, settingsUI }) {
+  constructor({ root, registry, searchEngine, executor, storage, settingsUI, onFavoritesChanged }) {
     this._root = root;
     this._registry = registry;
     this._searchEngine = searchEngine;
     this._executor = executor;
     this._storage = storage;
     this._settingsUI = settingsUI;
+    this._onFavoritesChanged = typeof onFavoritesChanged === 'function' ? onFavoritesChanged : null;
 
     this._query = '';
     this._activeCategory = 'All';
@@ -186,15 +188,17 @@ class ConsoleUI {
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (this._results.length > 0) {
+        const prev = this._selectedIndex;
         this._selectedIndex = (this._selectedIndex + 1) % this._results.length;
-        this._renderResults();
+        this._updateSelectionClasses(prev, this._selectedIndex);
         this._scrollSelectedIntoView();
       }
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (this._results.length > 0) {
+        const prev = this._selectedIndex;
         this._selectedIndex = (this._selectedIndex - 1 + this._results.length) % this._results.length;
-        this._renderResults();
+        this._updateSelectionClasses(prev, this._selectedIndex);
         this._scrollSelectedIntoView();
       }
     } else if (e.key === 'Enter') {
@@ -338,6 +342,7 @@ class ConsoleUI {
       favorites: state.favorites,
       recentCommands: state.recentCommands,
       disabledCategories: state.settings.disabledCategories,
+      context: this._context,
       limit: 60,
     });
     if (this._selectedIndex >= this._results.length) {
@@ -437,6 +442,7 @@ class ConsoleUI {
 
         return `
           <div
+            id="zau-opt-${idx}"
             class="result-row ${isSelected ? 'selected' : ''}"
             data-index="${idx}"
             data-cmd-id="${escapeHtml(cmd.id)}"
@@ -447,27 +453,63 @@ class ConsoleUI {
       .join('');
 
     this._els.resultsList.innerHTML = html;
+    if (this._els.searchInput) {
+      this._els.searchInput.setAttribute('aria-activedescendant', `zau-opt-${this._selectedIndex}`);
+    }
 
     this._els.resultsList.querySelectorAll('.result-row').forEach((row) => {
       row.addEventListener('click', (e) => {
         if (e.target.closest('.fav-btn')) return;
         const idx = parseInt(row.getAttribute('data-index'), 10);
+        const prev = this._selectedIndex;
         this._selectedIndex = idx;
-        this._renderResults();
+        this._updateSelectionClasses(prev, idx);
         const item = this._results[idx];
         if (item) this.executeCommand(item.command);
       });
     });
 
     this._els.resultsList.querySelectorAll('.fav-btn').forEach((btn) => {
-      btn.addEventListener('click', async (e) => {
+      const toggleFav = async (e) => {
         e.stopPropagation();
         const id = btn.getAttribute('data-fav-toggle');
         const added = await this._storage.toggleFavorite(id);
         this.setStatus(added ? 'Pinned to Favorites' : 'Removed Favorite');
         this.refreshResults();
+        if (this._onFavoritesChanged) this._onFavoritesChanged();
+      };
+      btn.addEventListener('click', toggleFav);
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleFav(e);
+        }
       });
     });
+  }
+
+  /**
+   * O(1) DOM class toggle for arrow-key & click selection without innerHTML rebuild (PERF-002).
+   */
+  _updateSelectionClasses(prevIndex, nextIndex) {
+    if (!this._els.resultsList) return;
+    if (typeof prevIndex === 'number' && prevIndex >= 0) {
+      const prevEl = this._els.resultsList.querySelector(`.result-row[data-index="${prevIndex}"]`);
+      if (prevEl) {
+        prevEl.classList.remove('selected');
+        prevEl.setAttribute('aria-selected', 'false');
+      }
+    }
+    if (typeof nextIndex === 'number' && nextIndex >= 0) {
+      const nextEl = this._els.resultsList.querySelector(`.result-row[data-index="${nextIndex}"]`);
+      if (nextEl) {
+        nextEl.classList.add('selected');
+        nextEl.setAttribute('aria-selected', 'true');
+      }
+      if (this._els.searchInput) {
+        this._els.searchInput.setAttribute('aria-activedescendant', `zau-opt-${nextIndex}`);
+      }
+    }
   }
 
   _scrollSelectedIntoView() {
@@ -540,8 +582,12 @@ class ConsoleUI {
   async executeCommand(command, overrides = {}) {
     this._setLoading(true);
     this.setStatus(`Running ${command.name}...`, 'normal', 0);
+    const liveCtx = overrides.context || (isUXPEnvironment() ? getCurrentContext() : this._context);
+    if (liveCtx && isUXPEnvironment()) {
+      this._context = liveCtx;
+    }
     const res = await this._executor.execute(command, {
-      context: this._context,
+      context: liveCtx,
       ...overrides,
     });
     this._setLoading(false);
@@ -581,6 +627,11 @@ class ConsoleUI {
   destroy() {
     if (this._debounceTimer) clearTimeout(this._debounceTimer);
     if (this._statusTimer) clearTimeout(this._statusTimer);
+    if (this._confirmResolver) this._resolveConfirm(false);
+    if (this._inputResolver) this._resolveInput(null);
+    if (this._settingsUI && this._settingsUI.isVisible()) {
+      this._settingsUI.hide();
+    }
     for (const fn of this._cleanups) fn();
     this._cleanups = [];
   }

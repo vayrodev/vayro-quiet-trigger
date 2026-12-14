@@ -12,6 +12,8 @@ using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -35,6 +37,19 @@ namespace Vayro.QuietTrigger
         public const uint MOD_SHIFT = 0x0004;
         public const uint MOD_NOREPEAT = 0x4000;
         public const uint VK_SPACE = 0x20;
+        public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+
+        public delegate void WinEventDelegate(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime
+        );
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -47,6 +62,54 @@ namespace Vayro.QuietTrigger
 
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetWinEventHook(
+            uint eventMin,
+            uint eventMax,
+            IntPtr hmodWinEventProc,
+            WinEventDelegate lpfnWinEventProc,
+            uint idProcess,
+            uint idThread,
+            uint dwFlags
+        );
+
+        [DllImport("user32.dll")]
+        public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+    }
+
+    internal static class KernelAclHelper
+    {
+        public static Mutex CreateCurrentUserMutex(string name, out bool createdNew)
+        {
+            try
+            {
+                SecurityIdentifier userSid = WindowsIdentity.GetCurrent().User;
+                var sec = new MutexSecurity();
+                sec.AddAccessRule(new MutexAccessRule(userSid, MutexRights.FullControl, AccessControlType.Allow));
+                return new Mutex(true, name, out createdNew, sec);
+            }
+            catch
+            {
+                return new Mutex(true, name, out createdNew);
+            }
+        }
+
+        public static EventWaitHandle CreateCurrentUserEvent(string name)
+        {
+            try
+            {
+                SecurityIdentifier userSid = WindowsIdentity.GetCurrent().User;
+                var sec = new EventWaitHandleSecurity();
+                sec.AddAccessRule(new EventWaitHandleAccessRule(userSid, EventWaitHandleRights.FullControl, AccessControlType.Allow));
+                bool created;
+                return new EventWaitHandle(false, EventResetMode.AutoReset, name, out created, sec);
+            }
+            catch
+            {
+                return new EventWaitHandle(false, EventResetMode.AutoReset, name);
+            }
+        }
     }
 
     internal sealed class HelperConfig
@@ -302,6 +365,8 @@ namespace Vayro.QuietTrigger
         private Process _paletteProc;
         private volatile bool _exiting;
         private bool _hotkeyRegistered;
+        private IntPtr _foregroundHook = IntPtr.Zero;
+        private NativeMethods.WinEventDelegate _winEventDelegate;
 
         public HelperHostForm(string appDir)
         {
@@ -376,11 +441,11 @@ namespace Vayro.QuietTrigger
             };
             _tray.DoubleClick += (s, e) => LaunchPalette("-Once");
 
-            // IPC wait handles for graceful stop / open from Start Menu / installer / uninstaller
-            _stopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_StopEvent");
-            _openEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_OpenEvent");
-            _studioEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_StudioEvent");
-            _settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_SettingsEvent");
+            // SEC-002: Current-user-only DACLs on named IPC wait handles
+            _stopEvent = KernelAclHelper.CreateCurrentUserEvent(@"Local\VAYRO_QuietTrigger_StopEvent");
+            _openEvent = KernelAclHelper.CreateCurrentUserEvent(@"Local\VAYRO_QuietTrigger_OpenEvent");
+            _studioEvent = KernelAclHelper.CreateCurrentUserEvent(@"Local\VAYRO_QuietTrigger_StudioEvent");
+            _settingsEvent = KernelAclHelper.CreateCurrentUserEvent(@"Local\VAYRO_QuietTrigger_SettingsEvent");
 
             StartSignalListener();
         }
@@ -407,8 +472,51 @@ namespace Vayro.QuietTrigger
         {
             base.OnHandleCreated(e);
             StartBridgeSupervisor();
+            StartForegroundWindowHook();
             ApplyHotkeyRegistration();
             UpdateTrayMenuState();
+        }
+
+        private void StartForegroundWindowHook()
+        {
+            if (_foregroundHook != IntPtr.Zero) return;
+            _winEventDelegate = new NativeMethods.WinEventDelegate(OnForegroundWindowChanged);
+            _foregroundHook = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero,
+                _winEventDelegate,
+                0,
+                0,
+                NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS
+            );
+        }
+
+        private void OnForegroundWindowChanged(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime)
+        {
+            if (_exiting) return;
+            try
+            {
+                if (IsPhotoshopForeground())
+                {
+                    // Refresh hotkey setting if updated from UXP Settings (BUG-005)
+                    HelperConfig latest = HelperConfig.Load();
+                    if (!string.Equals(latest.Hotkey, _config.Hotkey, StringComparison.Ordinal))
+                    {
+                        _config.Hotkey = latest.Hotkey;
+                        UpdateTrayMenuState();
+                    }
+                }
+                ApplyHotkeyRegistration();
+            }
+            catch { }
         }
 
         private void StartSignalListener()
@@ -443,6 +551,32 @@ namespace Vayro.QuietTrigger
             t.Start();
         }
 
+        private static bool IsLocalBridgeHealthy()
+        {
+            try
+            {
+                string sessPath = Path.Combine(HelperConfig.DataDir, "bridge-session.json");
+                if (!File.Exists(sessPath)) return false;
+                string raw = File.ReadAllText(sessPath, Encoding.UTF8);
+                Match mTok = Regex.Match(raw, "\"token\"\\s*:\\s*\"([^\"]+)\"");
+                if (!mTok.Success || string.IsNullOrEmpty(mTok.Groups[1].Value)) return false;
+
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:47821/health");
+                req.Method = "GET";
+                req.Timeout = 1200;
+                req.ReadWriteTimeout = 1200;
+                req.Headers["X-ZAU-Token"] = mTok.Groups[1].Value;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return resp.StatusCode == HttpStatusCode.OK;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void StartBridgeSupervisor()
         {
             var t = new Thread(() =>
@@ -458,6 +592,14 @@ namespace Vayro.QuietTrigger
                             continue;
                         }
 
+                        // BUG-004: Adopt an already-healthy local bridge instead of spin-looping node.exe
+                        if (IsLocalBridgeHealthy())
+                        {
+                            backoffMs = 1000;
+                            Thread.Sleep(5000);
+                            continue;
+                        }
+
                         var psi = new ProcessStartInfo
                         {
                             FileName = _nodeExe,
@@ -467,11 +609,21 @@ namespace Vayro.QuietTrigger
                             UseShellExecute = false,
                             WindowStyle = ProcessWindowStyle.Hidden
                         };
-                        _bridgeProc = Process.Start(psi);
-                        if (_bridgeProc != null)
+                        var sw = Stopwatch.StartNew();
+                        Process started = Process.Start(psi);
+                        _bridgeProc = started;
+                        if (started != null)
                         {
-                            backoffMs = 1000;
-                            _bridgeProc.WaitForExit();
+                            started.WaitForExit();
+                            sw.Stop();
+                            try { started.Dispose(); } catch { }
+                            if (_bridgeProc == started) _bridgeProc = null;
+
+                            // Only reset backoff after >= 30s of healthy runtime
+                            if (sw.ElapsedMilliseconds >= 30000)
+                            {
+                                backoffMs = 1000;
+                            }
                         }
                     }
                     catch { }
@@ -487,18 +639,35 @@ namespace Vayro.QuietTrigger
 
         private bool IsBridgeRunning()
         {
-            try { return _bridgeProc != null && !_bridgeProc.HasExited; }
-            catch { return false; }
+            try
+            {
+                if (_bridgeProc != null && !_bridgeProc.HasExited) return true;
+            }
+            catch { }
+            return IsLocalBridgeHealthy();
         }
 
         private void ApplyHotkeyRegistration()
         {
+            // ARCH-001: Register global hotkey ONLY while Photoshop.exe is foreground;
+            // unregister immediately when focus moves to any other application.
+            bool shouldBeRegistered = !_config.Paused && IsPhotoshopForeground();
+
+            if (!shouldBeRegistered)
+            {
+                if (_hotkeyRegistered)
+                {
+                    NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID);
+                    _hotkeyRegistered = false;
+                }
+                return;
+            }
+
             if (_hotkeyRegistered)
             {
                 NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID);
                 _hotkeyRegistered = false;
             }
-            if (_config.Paused) return;
 
             uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
             if (_config.Hotkey == "Ctrl+Space")
@@ -656,6 +825,16 @@ namespace Vayro.QuietTrigger
 
             try
             {
+                if (_foregroundHook != IntPtr.Zero)
+                {
+                    NativeMethods.UnhookWinEvent(_foregroundHook);
+                    _foregroundHook = IntPtr.Zero;
+                }
+            }
+            catch { }
+
+            try
+            {
                 if (_hotkeyRegistered)
                 {
                     NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID);
@@ -723,7 +902,7 @@ namespace Vayro.QuietTrigger
             }
 
             bool createdNew;
-            using (var mutex = new Mutex(true, MutexName, out createdNew))
+            using (var mutex = KernelAclHelper.CreateCurrentUserMutex(MutexName, out createdNew))
             {
                 if (!createdNew)
                 {

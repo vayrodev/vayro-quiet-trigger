@@ -9,6 +9,25 @@
 
 const { getPhotoshop, getUXP } = require('./psEnv.js');
 
+const MASK_STATE = Object.freeze({
+  UNKNOWN: 'UNKNOWN',
+  PRESENT: 'PRESENT',
+  ABSENT: 'ABSENT',
+});
+
+let _maskGeneration = 0;
+const _maskCache = new Map();
+
+function makeMaskCacheKey(docId, layerId) {
+  if (typeof docId !== 'number' || typeof layerId !== 'number') return null;
+  return `${docId}:${layerId}`;
+}
+
+function invalidateMaskCache() {
+  _maskGeneration += 1;
+  _maskCache.clear();
+}
+
 const DEFAULT_CONTEXT = Object.freeze({
   hasDocument: false,
   documentName: null,
@@ -30,6 +49,7 @@ const DEFAULT_CONTEXT = Object.freeze({
   isLocked: false,
   hasSelection: false,
   hasLayerMask: false,
+  layerMaskState: MASK_STATE.ABSENT,
   photoshopVersion: null,
 });
 
@@ -106,13 +126,31 @@ function getCurrentContext() {
     hasSelection = false;
   }
 
+  // Non-blocking mask state lookup (CTX-001):
+  // Never calls synchronousExecution: true and never treats numeric layerMaskDensity
+  // as conclusive proof of mask existence. Fails closed (UNKNOWN -> hasLayerMask: false)
+  // until an explicit boolean layer.hasMask or async hasUserMask cache entry confirms PRESENT.
+  let layerMaskState = MASK_STATE.ABSENT;
   let hasLayerMask = false;
-  try {
-    if (layer && typeof layer.hasMask === 'boolean') {
-      hasLayerMask = layer.hasMask;
+  if (layer) {
+    try {
+      if (typeof layer.hasMask === 'boolean') {
+        layerMaskState = layer.hasMask ? MASK_STATE.PRESENT : MASK_STATE.ABSENT;
+        hasLayerMask = layer.hasMask;
+      } else {
+        const key = makeMaskCacheKey(doc.id, layer.id);
+        if (key && _maskCache.has(key)) {
+          layerMaskState = _maskCache.get(key);
+          hasLayerMask = layerMaskState === MASK_STATE.PRESENT;
+        } else {
+          layerMaskState = MASK_STATE.UNKNOWN;
+          hasLayerMask = false;
+        }
+      }
+    } catch (_) {
+      layerMaskState = MASK_STATE.UNKNOWN;
+      hasLayerMask = false;
     }
-  } catch (_) {
-    hasLayerMask = false;
   }
 
   let colorMode = null;
@@ -143,8 +181,75 @@ function getCurrentContext() {
     isLocked,
     hasSelection,
     hasLayerMask,
+    layerMaskState,
     photoshopVersion,
   };
+}
+
+/**
+ * Event-driven asynchronous mask state refresh using batchPlay ({ synchronousExecution: false }).
+ * Validates generation and active document/layer identity on completion so delayed or
+ * stale responses are discarded cleanly, and never produces unhandled promise rejections.
+ */
+async function refreshMaskStateAsync(options = {}) {
+  const ps = options.ps || getPhotoshop();
+  if (!ps || !ps.app || !ps.action || typeof ps.action.batchPlay !== 'function') {
+    return { stale: false, state: MASK_STATE.UNKNOWN };
+  }
+
+  const doc = ps.app.activeDocument;
+  const activeLayers = doc && Array.isArray(doc.activeLayers) ? doc.activeLayers : [];
+  const layer = activeLayers.length > 0 ? activeLayers[0] : null;
+  const docId = options.documentId !== undefined ? options.documentId : (doc ? doc.id : null);
+  const layerId = options.layerId !== undefined ? options.layerId : (layer ? layer.id : null);
+  const key = makeMaskCacheKey(docId, layerId);
+
+  if (!key) {
+    return { stale: false, state: MASK_STATE.UNKNOWN };
+  }
+
+  const generation = ++_maskGeneration;
+
+  try {
+    const res = await ps.action.batchPlay(
+      [
+        {
+          _obj: 'get',
+          _target: [
+            { _ref: 'property', _property: 'hasUserMask' },
+            { _ref: 'layer', _id: layerId },
+            { _ref: 'document', _id: docId },
+          ],
+        },
+      ],
+      { synchronousExecution: false }
+    );
+
+    const liveDoc = ps.app.activeDocument;
+    const liveLayers = liveDoc && Array.isArray(liveDoc.activeLayers) ? liveDoc.activeLayers : [];
+    const liveLayer = liveLayers.length > 0 ? liveLayers[0] : null;
+    const stillSameTarget = Boolean(
+      generation === _maskGeneration &&
+      liveDoc &&
+      liveDoc.id === docId &&
+      liveLayer &&
+      liveLayer.id === layerId
+    );
+
+    if (!stillSameTarget) {
+      return { stale: true, state: MASK_STATE.UNKNOWN };
+    }
+
+    if (Array.isArray(res) && res[0] && typeof res[0].hasUserMask === 'boolean') {
+      const nextState = res[0].hasUserMask ? MASK_STATE.PRESENT : MASK_STATE.ABSENT;
+      _maskCache.set(key, nextState);
+      return { stale: false, state: nextState, documentId: docId, layerId };
+    }
+
+    return { stale: false, state: MASK_STATE.UNKNOWN, documentId: docId, layerId };
+  } catch (_) {
+    return { stale: false, state: MASK_STATE.UNKNOWN, documentId: docId, layerId };
+  }
 }
 
 /**
@@ -191,6 +296,14 @@ function evaluateCommandAvailability(command, context) {
     };
   }
 
+  if (command.requiresSingleLayer && ctx.selectedLayerCount > 1) {
+    return {
+      allowed: false,
+      reason: 'Select a single layer to run this command.',
+      suggestion: 'Select only one layer in the Layers panel.',
+    };
+  }
+
   if (command.requiresUnlockedLayer && ctx.isLocked) {
     return {
       allowed: false,
@@ -230,6 +343,21 @@ function evaluateCommandAvailability(command, context) {
       allowed: false,
       reason: 'Active layer is not a layer group.',
       suggestion: 'Select a layer group in the Layers panel.',
+    };
+  }
+
+  if (command.requiresLayerMask && !ctx.hasLayerMask) {
+    if (ctx.layerMaskState === MASK_STATE.UNKNOWN) {
+      return {
+        allowed: false,
+        reason: 'Layer mask status has not been confirmed yet.',
+        suggestion: 'Select a pixel layer with a layer mask and wait a moment.',
+      };
+    }
+    return {
+      allowed: false,
+      reason: 'Active layer does not have a layer mask.',
+      suggestion: 'Create a layer mask first.',
     };
   }
 
@@ -277,11 +405,24 @@ function subscribeContextChanges(onChange) {
   ];
 
   let timer = null;
+  let disposed = false;
   const listener = () => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
-      onChange(getCurrentContext());
+      if (disposed) return;
+      invalidateMaskCache();
+      const immediateCtx = getCurrentContext();
+      onChange(immediateCtx);
+      if (immediateCtx.hasDocument && immediateCtx.hasActiveLayer && immediateCtx.layerMaskState === MASK_STATE.UNKNOWN) {
+        refreshMaskStateAsync()
+          .then((res) => {
+            if (!disposed && res && !res.stale && res.state !== MASK_STATE.UNKNOWN) {
+              onChange(getCurrentContext());
+            }
+          })
+          .catch(() => {});
+      }
     }, 60);
   };
 
@@ -292,7 +433,9 @@ function subscribeContextChanges(onChange) {
   }
 
   return () => {
+    disposed = true;
     if (timer) clearTimeout(timer);
+    invalidateMaskCache();
     try {
       if (ps.action && typeof ps.action.removeNotificationListener === 'function') {
         ps.action.removeNotificationListener(events, listener);
@@ -304,9 +447,12 @@ function subscribeContextChanges(onChange) {
 }
 
 module.exports = {
+  MASK_STATE,
   DEFAULT_CONTEXT,
   normalizeLayerKind,
   getCurrentContext,
+  refreshMaskStateAsync,
+  invalidateMaskCache,
   evaluateCommandAvailability,
   subscribeContextChanges,
 };

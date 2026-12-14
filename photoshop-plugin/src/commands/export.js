@@ -24,16 +24,40 @@ const exportCommands = [
   },
   {
     id: 'export.quickJpeg',
-    name: 'Export as JPEG (Export As)',
+    name: 'Save Copy as JPEG...',
     category: 'Export',
     subcategory: 'EXPORT',
-    description: 'Open Photoshop Export As dialog to export JPEG with quality and color profile control.',
+    description: 'Open Photoshop native Save a Copy dialog pre-configured for JPEG export.',
     keywords: ['export', 'jpeg', 'jpg', 'quick', 'save', 'image'],
     aliases: ['jpg', 'jpeg', 'خروجی jpg'],
     requiresDocument: true,
     requiresLayer: false,
     destructive: false,
-    handler: async ({ performMenuCommand }) => performMenuCommand(3443, 'Export as JPEG'),
+    handler: async ({ playDescriptors, performMenuCommand }) => {
+      try {
+        return await playDescriptors(
+          'Save Copy as JPEG',
+          [
+            {
+              _obj: 'save',
+              as: {
+                _obj: 'JPEG',
+                extendedQuality: 10,
+                matteColor: { _enum: 'matteColor', _value: 'none' },
+              },
+              copy: true,
+              lowerCase: true,
+              _options: { dialogOptions: 'display' },
+            },
+          ],
+          { interactive: true }
+        );
+      } catch (err) {
+        const isCancel = err && (err.code === -128 || err.number === -128 || /cancel/i.test(err.message || ''));
+        if (isCancel) throw err;
+        return performMenuCommand(3443, 'Export as JPEG');
+      }
+    },
   },
   {
     id: 'export.saveACopy',

@@ -1,10 +1,11 @@
-# QUIET TRIGGER — CURRENT ENGINEERING STATE (BASELINE)
+# QUIET TRIGGER — CURRENT ENGINEERING STATE (PHASE 01 WORKING TREE)
 
 **Evaluated Repository**: `d:\Photoshop console (Plug-ins) by ME\vayro-quiet-trigger` (`VERIFIED`)  
-**Evaluated Commit (`HEAD`)**: `fbab544419281d891b8226385a611e53f1662bbb` (`main`, synced with `origin/main`) (`VERIFIED`)  
-**Latest Release Tag**: `v2.1.0` (`3ce50c0`, 2 commits behind `HEAD`) (`VERIFIED`)  
-**Baseline Date**: `2026-11-26`  
-**Application Behavior Modified in Phase 0**: **None** (`0` runtime/source changes — baseline establishment only) (`VERIFIED`)
+**Active Branch**: `development/quiet-trigger-next` (`VERIFIED`)  
+**Phase 0 Baseline Commit (`HEAD`)**: `e0aaae7604a87c6e40e87ae0afe8cc4aea9e8c59` (`main` untouched at `fbab544419281d891b8226385a611e53f1662bbb`) (`VERIFIED`)  
+**Latest Release Tag**: `v2.1.0` (`3ce50c0`) (`VERIFIED`)  
+**Updated Date**: `2026-11-26` (Phase 01 Recovery & Completion)  
+**Phase 01 Status**: Implemented & verified in working tree (uncommitted pending user approval); see `ENGINEERING/PHASE_01_STABILIZATION.md`, `ENGINEERING/ISSUE_REGISTRY.json`, and `ENGINEERING/PERFORMANCE_PHASE_01.json`. (`VERIFIED`)
 
 ---
 
@@ -22,22 +23,26 @@
 
 ---
 
-## 2. Baseline Verification Checks Executed in Phase 0 (`VERIFIED`)
+## 2. Verification Checks Executed (Phase 0 Baseline vs Phase 01 Recovery) (`VERIFIED`)
 
-All checks below were executed read-only against `HEAD` (`fbab544`) without modifying repository files or system state:
+| Check | Command | Phase 0 Baseline (`fbab544`) | Phase 01 Recovery (`2026-11-26 16:54`) | Classification |
+|---|---|---|---|---|
+| **Unit & Integration Test Suite (System Node `v26.12.1`)** | `npm test` | **28 / 28 PASS**, `0` fail (`140.39 ms`) | **36 / 36 PASS**, `0` fail (`772.21 ms`) | **`VERIFIED`** |
+| **Unit & Integration Test Suite (Portable LTS Node `v24.20.0`)** | `.\installer\stage\runtime\node.exe --test ...` | `NOT EXECUTED` | **36 / 36 PASS**, `0` fail (`2,963.78 ms`) | **`VERIFIED`** |
+| **Full-History & Working-Tree Secret Scan** | `npm run security:scan` | **0 leaks found** (`5` commits) | **0 leaks found** (`6` commits `979.16 KB`; working dir `1.16 MB`) | **`VERIFIED`** |
+| **JS & PowerShell AST Syntax + JSON Checks** | `node --check`, `Parser::ParseFile`, `JSON.parse` | `6/6` `.ps1` OK | `33/33` `.js` OK, `6/6` `.ps1` OK, `4/4` JSON OK | **`VERIFIED`** |
+| **Isolated `.ccx` Build (`dist/` Untouched)** | `node scripts/build/build-ccx.js --out-dir <TEMP>` | `77,674 B` (`build-verify`) | `81,025 B`, `35/35` unique entries, `9/9` icons under `assets/icons/*` | **`VERIFIED`** |
+| **Live Interactive Photoshop `26.8` / UDT Session** | Manual 2-disposable-doc flip, mask, theme reload, UDT load | `NOT EXECUTED` | `NOT EXECUTED` (manual procedure in `ENGINEERING/PHASE_01_STABILIZATION.md`) | **`RUNTIME-UNVERIFIED`** |
 
-| Check | Command | Actual Result | Classification |
-|---|---|---|---|
-| **Unit & Integration Test Suite** | `npm test` (`node --test tests/unit/*.test.js tests/integration/*.test.js`) | **28 / 28 PASS**, `0` fail, duration **`140.39 ms`** (Node `v26.12.1`) | **`VERIFIED`** |
-| **Full-History & Working-Tree Secret Scan** | `npm run security:scan` (`gitleaks git` + `gitleaks dir` with `.gitleaks.toml`) | **0 leaks found** (`5` commits / `820.73 KB` in `1.14 s`; working dir `958.50 KB` in `88.6 ms`) | **`VERIFIED`** |
-| **PowerShell AST Syntax Check** | `[System.Management.Automation.Language.Parser]::ParseFile(...)` across all 6 `.ps1` files | **0 parse errors** across all 6 PowerShell scripts | **`VERIFIED`** |
-| **Empirical Reproduction of `BUG-001`** | In-memory `StorageManager` save (`#FF3D3D`, radius `24`) + fresh reload | Reloaded `getSavedCustomThemes()[0].theme.accentPrimary` returned **`#4EA5FF`** (100% custom color loss confirmed) | **`VERIFIED`** |
-| **Artifact Cryptographic & Signature Audit** | `Get-FileHash -Algorithm SHA256` + `Get-AuthenticodeSignature` | `dist/*.exe` (`24,931,290 B`, `NotSigned`, `13482b...`) and `dist/*.ccx` (`76,092 B`, `1dc64e...`) differ from `HEAD` `build-verify/*.ccx` (`77,674 B`, `8409ec...`); staged `node.exe` (`24.20.0`, `93,381,448 B`, `5c9760...`) is `Valid` OpenJS-signed | **`VERIFIED`** |
-| **Live Interactive Photoshop GUI / GPU QA** | Manual/interactive Photoshop `26.8` + physical `Ctrl+Alt+Space` desktop session | Not re-run during Phase 0 baseline (`92/98` historical pass recorded in `docs/COMMAND_REFERENCE.md`) | **`NOT EXECUTED`** (historical claims **`INFERRED`**) |
+> **Phase 01 Issue Resolution Summary** (machine-readable ledger in `ENGINEERING/ISSUE_REGISTRY.json`, `34` total tracked items):
+> - **Fixed (`VERIFIED` in Node tests)**: `BUG-001` (custom theme persistence + `savedAt`/typography/Unicode), `BUG-009` (bidirectional favorites/theme delete sync + lightweight `contextUpdate`), `PACK-001` (9 VAYRO icons consolidated into `photoshop-plugin/assets/icons/`).
+> - **Fixed — `RUNTIME-UNVERIFIED` in live Photoshop**: `DOM-001` (`doc.flipHorizontal`/`Vertical` `_id` targeting), `CTX-001` *(newly discovered in Phase 01: `contextDetector.js` updated from non-existent `layer.hasMask` to documented UXP DOM `layer.layerMaskDensity`)*.
+> - **Partially Fixed (Scoped)**: `TEST-001` (`28 → 36` value-level tests; UI/Pester deferred), `BUG-007` (live pairing survival + PS `24–27` discovery; live `401` token rotation deferred to Phase 02), `DEBT-004` (serialized `_writeQueue`, `await onExecuted`, unused `ICONS` import removed; dead `eventBus.js` deferred to Phase 06), `BUG-010` (`layer.applyMask` `requiresLayerMask` guard; remaining 3 items deferred to Phase 06).
+> - **Deferred & Open (`25` items)**: `BUG-002`, `BUG-003`, `BUG-004`, `BUG-005`, `BUG-006`, `BUG-008`, `BUG-011`, `ARCH-001`, `ARCH-002`, `SEC-001`, `SEC-002`, `SEC-NEW-01`, `PERF-001`, `PERF-002`, `UX-001`..`003`, `INST-001`, `A11Y-002`, `DEVOPS-001`, `DEVOPS-002`, `DEBT-001`..`003`, `DEBT-005`.
 
 ---
 
-## 3. Independently Verified Issue Registry (`PROJECT_AUDIT` Hypotheses + New Baseline Discoveries)
+## 3. Historical Phase 0 Baseline Issue Registry (`PROJECT_AUDIT` Hypotheses + Phase 0 Discoveries — Preserved)
 
 Per **Mandatory Rule 2**, every hypothesis in `PROJECT_AUDIT/` was independently audited against actual lines of code in `vayro-quiet-trigger/`, uncovering **five additional verified defects** (`PACK-001`, `INST-001`, `A11Y-002`, `DOM-001`, `SEC-NEW-01`) not previously isolated.
 

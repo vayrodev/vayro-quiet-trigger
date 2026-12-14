@@ -2,8 +2,9 @@
   "schemaVersion": "1.0.0",
   "project": "Quiet Trigger by VAYRO (vayro-quiet-trigger)",
   "version": "2.1.0",
-  "evaluatedCommit": "fbab544419281d891b8226385a611e53f1662bbb",
-  "generatedAt": "2026-11-26T12:15:00+03:30",
+  "evaluatedCommit": "e0aaae7604a87c6e40e87ae0afe8cc4aea9e8c59",
+  "workingTreePhase": "Phase 01 — Verified Core Stabilization (uncommitted)",
+  "generatedAt": "2026-11-26T16:59:00+03:30",
   "protectedIdentifiers": {
     "uxpPluginId": "com.zau.photoshop.console",
     "uxpPanelId": "zauConsolePanel",
@@ -48,12 +49,10 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "partial (psEnv mocked; index.js lifecycle untested — TEST-001)",
+      "automatedTestCoverage": "partial (manifestAssets.test.js added for PACK-001; psEnv mocked; full index.js UXP lifecycle untested — TEST-001)",
       "knownIssues": [
         "BUG-002",
-        "BUG-003",
-        "BUG-009",
-        "PACK-001"
+        "BUG-003"
       ]
     },
     {
@@ -72,10 +71,10 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "covered (tests/unit/commandRegistry.test.js)",
+      "automatedTestCoverage": "covered (tests/unit/commandRegistry.test.js — exact 98 commands & requiresLayerMask)",
       "knownIssues": [
-        "BUG-010",
-        "DOM-001"
+        "BUG-010 (remaining 3 sub-items deferred to Phase 06)",
+        "DOM-001 (fixed in code; RUNTIME-UNVERIFIED in live multi-doc Photoshop)"
       ]
     },
     {
@@ -86,10 +85,9 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "covered (tests/unit/commandExecutor.test.js)",
+      "automatedTestCoverage": "covered (tests/unit/commandExecutor.test.js — modal contention, -128 cancel, doc-switch revalidation, await onExecuted)",
       "knownIssues": [
-        "BUG-010",
-        "DEBT-004"
+        "BUG-010 (performMenuByTitle locale dependency deferred to Phase 06)"
       ]
     },
     {
@@ -100,9 +98,9 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "partial (evaluateCommandAvailability tested; subscribeContextChanges untested)",
+      "automatedTestCoverage": "partial (evaluateCommandAvailability + layerMaskDensity tested; subscribeContextChanges untested)",
       "knownIssues": [
-        "BUG-010"
+        "CTX-001 (layerMaskDensity fix RUNTIME-UNVERIFIED in live Photoshop)"
       ]
     },
     {
@@ -127,7 +125,7 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "covered (tests/unit/themeSystem.test.js — 4 tests)",
+      "automatedTestCoverage": "covered (tests/unit/themeSystem.test.js — 5 tests incl. sanitizeCustomThemes)",
       "knownIssues": [
         "BUG-008",
         "DEBT-001"
@@ -139,15 +137,11 @@
       "files": [
         "photoshop-plugin/src/storage/storageManager.js"
       ],
-      "status": "degraded (BUG-001 custom theme reload defect)",
+      "status": "production (BUG-001 fixed in Phase 01; live PS restart RUNTIME-UNVERIFIED)",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "partial / false-positive on savedCustomThemes (tests/unit/storageManager.test.js)",
+      "automatedTestCoverage": "covered (tests/unit/storageManager.test.js — 5 value-level tests incl. 3x reload, import/export, pairing survival, serialized writes)",
       "knownIssues": [
-        "BUG-001",
-        "BUG-007",
-        "BUG-009",
-        "DEBT-004",
-        "TEST-001"
+        "BUG-007 (live 401 token rotation deferred to Phase 02)"
       ]
     },
     {
@@ -163,12 +157,11 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "none (0 UI unit/JSDOM tests — TEST-001)",
+      "automatedTestCoverage": "none (0 UI unit/JSDOM tests — TEST-001 deferred to Phase 05)",
       "knownIssues": [
         "BUG-005",
         "BUG-006",
         "BUG-008",
-        "BUG-009",
         "A11Y-002",
         "UX-002",
         "PERF-002"
@@ -182,10 +175,10 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "none (raw socket used in bridgeServer.test.js instead of BridgeClient — TEST-001)",
+      "automatedTestCoverage": "covered (tests/integration/bridgeServer.test.js — real BridgeClient + StorageManager bidirectional sync test)",
       "knownIssues": [
-        "BUG-009",
-        "SEC-001"
+        "SEC-001",
+        "BUG-007 (live 401 token rotation deferred to Phase 02)"
       ]
     },
     {
@@ -196,10 +189,10 @@
       ],
       "status": "production",
       "verificationStatus": "VERIFIED",
-      "automatedTestCoverage": "covered (tests/integration/bridgeServer.test.js — 5 tests; missing negative security tests)",
+      "automatedTestCoverage": "covered (tests/integration/bridgeServer.test.js — 6 tests; negative SEC-001 tests deferred to Phase 02)",
       "knownIssues": [
         "SEC-001",
-        "BUG-007"
+        "BUG-007 (live 401 token rotation deferred to Phase 02)"
       ]
     },
     {
@@ -1454,20 +1447,23 @@
       "category": "Layers",
       "subcategory": "MASK",
       "shortcut": null,
-      "executionMechanism": "batchPlay:playDescriptors",
+      "executionMechanism": "batchPlay:executeModal (async hasUserMask verify + delete channel:mask apply:true)",
       "destructive": true,
       "requiresInput": false,
       "contextGuards": [
         "requiresDocument",
         "requiresLayer",
-        "requiresUnlockedLayer"
+        "requiresSingleLayer",
+        "requiresPixelLayer",
+        "requiresUnlockedLayer",
+        "requiresLayerMask"
       ],
       "persianAliasesPresent": true,
       "codeRegistrationStatus": "VERIFIED",
-      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "liveHostPs26Status": "RUNTIME-UNVERIFIED (Phase 01-V hasUserMask + requiresPixelLayer + requiresSingleLayer added; live PS 26.8 11-state test required)",
       "knownIssues": [
         "BUG-002 (floating palette destructive confirm fails when UXP panel closed/collapsed)",
-        "BUG-010 (missing requiresLayerMask pre-flight guard)"
+        "CTX-001 (hasUserMask + 11-layer-state live Photoshop verification pending)"
       ]
     },
     {
@@ -1762,7 +1758,7 @@
       "category": "Document",
       "subcategory": "TRANSFORM",
       "shortcut": null,
-      "executionMechanism": "batchPlay:playDescriptors",
+      "executionMechanism": "batchPlay:flipActiveCanvas (_ref: document, _id: doc.id)",
       "destructive": false,
       "requiresInput": false,
       "contextGuards": [
@@ -1770,9 +1766,9 @@
       ],
       "persianAliasesPresent": true,
       "codeRegistrationStatus": "VERIFIED",
-      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "liveHostPs26Status": "RUNTIME-UNVERIFIED (Phase 01 _id targeting verified in unit tests; live 2-doc PS 26.8 verification pending)",
       "knownIssues": [
-        "DOM-001 (targets ordinal 'first' instead of activeDocument.id)"
+        "DOM-001 (fixed in code; RUNTIME-UNVERIFIED in live multi-doc Photoshop)"
       ]
     },
     {
@@ -1781,7 +1777,7 @@
       "category": "Document",
       "subcategory": "TRANSFORM",
       "shortcut": null,
-      "executionMechanism": "batchPlay:playDescriptors",
+      "executionMechanism": "batchPlay:flipActiveCanvas (_ref: document, _id: doc.id)",
       "destructive": false,
       "requiresInput": false,
       "contextGuards": [
@@ -1789,9 +1785,9 @@
       ],
       "persianAliasesPresent": true,
       "codeRegistrationStatus": "VERIFIED",
-      "liveHostPs26Status": "INFERRED (Historical PASS on PS 26.8.1 per docs/COMMAND_REFERENCE.md; not re-run in Phase 0)",
+      "liveHostPs26Status": "RUNTIME-UNVERIFIED (Phase 01 _id targeting verified in unit tests; live 2-doc PS 26.8 verification pending)",
       "knownIssues": [
-        "DOM-001 (targets ordinal 'first' instead of activeDocument.id)"
+        "DOM-001 (fixed in code; RUNTIME-UNVERIFIED in live multi-doc Photoshop)"
       ]
     },
     {

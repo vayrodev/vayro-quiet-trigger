@@ -83,6 +83,19 @@ This log records foundational architectural decisions already active in `vayro-q
 ## `ADR-009` — Remediate P0/P1 Correctness & Security Defects Before Native Companion Consolidation
 - **Date**: `2026-11-26`
 - **Status**: **PROPOSED (Phases 1–5 → Phase 6)** | **Verification**: Architectural Sequencing Decision
-- **Context**: Consolidating `quiet-trigger-palette.ps1` and `bridge-server.js` into a single native C# WPF executable (`Phase 6`) is a high-value optimization (`<50 ms` warm summon, `-23 MB` installer size), but rewriting the companion *before* fixing `BUG-001`..`BUG-004`, `ARCH-001`, and `SEC-001` would violate Rule 5 (*"Use small, reversible changes"*) and risk conflating bug fixes with a platform rewrite.
-- **Decision**: Fix data loss (`Phase 1`), floating-palette modal/UX parity (`Phase 2`), supervisor/hotkey/bridge security (`Phase 3`), command/a11y fidelity (`Phase 4`), and build/CI reproducibility (`Phase 5`) in small, independently verifiable increments first—creating a rock-solid specification and regression suite before executing the `Phase 6` native C# WPF consolidation.
+- **Context**: Consolidating `quiet-trigger-palette.ps1` and `bridge-server.js` into a single native C# WPF executable (`Phase 6` / External `Phase 04-B`) is a high-value optimization (`<50 ms` warm summon, `-23 MB` installer size), but rewriting the companion *before* fixing `BUG-001`..`BUG-004`, `ARCH-001`, and `SEC-001` would violate Rule 5 (*"Use small, reversible changes"*) and risk conflating bug fixes with a platform rewrite.
+- **Decision**: Fix data loss (`Phase 01`), IPC/pairing hardening (`Phase 02`), floating-palette modal/UX parity (`Phase 03`), supervisor/hotkey architecture (`Phase 04`), and visual/command/packaging polish before executing the optional `Phase 04-B` native C# WPF consolidation.
 - **Consequences**: Immediate risk reduction on the active codebase with clean per-phase rollback paths.
+
+---
+
+## `ADR-010` — Authoritative State Ownership, Serialized Persistence & Co-Located Unpacked UXP Icons (Phase 01)
+- **Date**: `2026-11-26`
+- **Status**: **IMPLEMENTED IN WORKING TREE (Pending Phase 01 Review/Approval)** | **Verification**: `VERIFIED` (Node `v26.12.1` & `v24.20.0`, `36/36` tests)
+- **Context**: Three root defects surfaced in Phase 01: (1) duplicated/divergent `sanitizeCustomThemes` caused reload data loss (`BUG-001`) and unstripped credentials on `/theme`; (2) concurrent unserialized saves + external companion pairing clobbered `bridgeToken` (`BUG-007`, `DEBT-004`); (3) UXP manifest icons lived at repo-root `assets/icons/` outside `photoshop-plugin/`, breaking unpacked Adobe UXP Developer Tool loading (`PACK-001`) because Manifest v5 forbids `..` path traversal.
+- **Decision**:
+  1. Make `photoshop-plugin/src/theme/themeSystem.js -> sanitizeCustomThemes()` the single shared custom-theme sanitizer for both `StorageManager` and `bridge-server.js`, unwrapping nested `.theme`, supporting legacy flat entries, validating optional `textColor`/`textMuted`/`textDim`/`fontFamily`/`fontScale`/`savedAt`, and stripping credentials.
+  2. Serialize `StorageManager.save()` through `_writeQueue`, reconcile external pairing writes via `_reconcileExternalPairing()` without clobbering manual UXP bridge edits, and perform single-write authoritative theme synchronization via `applyThemeSync()`.
+  3. Co-locate all 9 original byte-identical VAYRO manifest PNG icons inside `photoshop-plugin/assets/icons/` (removing duplicate repo-root `assets/icons/`) and bundle directly from `photoshop-plugin/` in `scripts/build/build-ccx.js`.
+  4. Target active document canvas flips (`doc.flipHorizontal`/`Vertical`) via `{ _ref: 'document', _id: doc.id }` with pre/post-modal validation (`DOM-001`) and detect raster layer masks via documented UXP DOM `layer.layerMaskDensity` (`CTX-001`).
+- **Consequences**: Zero schema breakage (`zau-console-state.json` v1 compatible), identical icon assets for unpacked UDT and `.ccx` packages, and clean separation from Phase 02 IPC security hardening. Live Adobe Photoshop validation of `DOM-001`, `CTX-001`, and unpacked UDT loading requires the manual review checklist before release.

@@ -20,7 +20,9 @@ const selectionCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Select All', async ({ app }) => {
-        await app.activeDocument.selection.selectAll();
+        const doc = app && app.activeDocument;
+        if (!doc || !doc.selection) throw new Error('No active document selection available.');
+        await doc.selection.selectAll();
       }),
   },
   {
@@ -37,7 +39,9 @@ const selectionCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Deselect', async ({ app }) => {
-        await app.activeDocument.selection.deselect();
+        const doc = app && app.activeDocument;
+        if (!doc || !doc.selection) throw new Error('No active document selection available.');
+        await doc.selection.deselect();
       }),
   },
   {
@@ -75,7 +79,9 @@ const selectionCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Inverse Selection', async ({ app }) => {
-        await app.activeDocument.selection.inverse();
+        const doc = app && app.activeDocument;
+        if (!doc || !doc.selection) throw new Error('No active document selection available.');
+        await doc.selection.inverse();
       }),
   },
   {

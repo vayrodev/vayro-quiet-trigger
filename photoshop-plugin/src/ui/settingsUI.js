@@ -50,7 +50,10 @@ class SettingsUI {
         if (typeof this._onPreviewTheme === 'function') this._onPreviewTheme(draft);
       },
       onCommitTheme: async (savedTheme) => {
-        if (typeof this._onCommitTheme === 'function') await this._onCommitTheme(savedTheme);
+        if (typeof this._onCommitTheme === 'function') {
+          return await this._onCommitTheme(savedTheme);
+        }
+        return { bridgeDispatched: false };
       },
       onCancelTheme: () => {
         if (typeof this._onPreviewTheme === 'function') {
@@ -198,8 +201,8 @@ class SettingsUI {
           <span>Connect to local Hotkey Helper (127.0.0.1)</span>
         </label>
         <div class="settings-row">
-          <label for="zauBridgePort">Loopback Port</label>
-          <input id="zauBridgePort" class="zau-input-sm" type="number" min="1024" max="65535" value="${s.bridgePort}" />
+          <label for="zauBridgePort">Loopback Endpoint</label>
+          <span id="zauBridgePort" class="zau-readonly-val" data-port="47821">127.0.0.1:47821 (Manifest-locked)</span>
         </div>
         <div class="settings-row">
           <label for="zauBridgeToken">Session Token</label>
@@ -262,26 +265,28 @@ class SettingsUI {
     const hotkeySel = bodyEl.querySelector('#zauHotkeySelect');
     if (hotkeySel) {
       hotkeySel.addEventListener('change', async (e) => {
-        await this._storage.updateSettings({ hotkey: e.target.value });
+        const nextHotkey = e.target.value;
+        await this._storage.updateSettings({ hotkey: nextHotkey });
+        if (this._bridgeClient && typeof this._bridgeClient.pushSettings === 'function') {
+          this._bridgeClient.pushSettings({ hotkey: nextHotkey });
+        }
         this.render();
         this._onStateChanged();
       });
     }
 
     const bridgeChk = bodyEl.querySelector('#zauBridgeEnabled');
-    const bridgePort = bodyEl.querySelector('#zauBridgePort');
     const bridgeToken = bodyEl.querySelector('#zauBridgeToken');
     const syncBridgeSettings = async () => {
       await this._storage.updateSettings({
         bridgeEnabled: Boolean(bridgeChk && bridgeChk.checked),
-        bridgePort: bridgePort ? parseInt(bridgePort.value, 10) || 47821 : 47821,
+        bridgePort: 47821,
         bridgeToken: bridgeToken ? bridgeToken.value.trim() : '',
       });
       this._onStateChanged({ reconnectBridge: true });
       this.render();
     };
     if (bridgeChk) bridgeChk.addEventListener('change', syncBridgeSettings);
-    if (bridgePort) bridgePort.addEventListener('change', syncBridgeSettings);
     if (bridgeToken) bridgeToken.addEventListener('change', syncBridgeSettings);
 
     bodyEl.querySelectorAll('[data-cat-toggle]').forEach((input) => {

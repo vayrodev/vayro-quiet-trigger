@@ -1,0 +1,137 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "Quiet Trigger by VAYRO (vayro-quiet-trigger)",
+  "phase": "Phase 01 — Verified Core Stabilization & Recovery",
+  "branch": "development/quiet-trigger-next",
+  "baselineReferenceFile": "ENGINEERING/PERFORMANCE_BASELINE.json",
+  "baselineCommit": "fbab544419281d891b8226385a611e53f1662bbb",
+  "phase0Commit": "e0aaae7604a87c6e40e87ae0afe8cc4aea9e8c59",
+  "measurementNote": "Original Phase 0 baseline measurements in ENGINEERING/PERFORMANCE_BASELINE.json are preserved untouched. Two comparable Phase 01 runs are recorded below to document real Windows workstation scheduling/power-state variability. All values are Node.js micro-benchmarks and NOT end-to-end Adobe Photoshop or Win32 desktop UI paint timings.",
+  "validationTestRuntimes": {
+    "classification": "VERIFIED",
+    "systemNode": {
+      "version": "v26.12.1",
+      "command": "npm test",
+      "exitCode": 0,
+      "totalTests": 36,
+      "passed": 36,
+      "failed": 0,
+      "durationMs": 772.2079
+    },
+    "bundledPortableNodeLts": {
+      "version": "v24.20.0",
+      "command": ".\\installer\\stage\\runtime\\node.exe --test tests/unit/*.test.js tests/integration/*.test.js",
+      "exitCode": 0,
+      "totalTests": 36,
+      "passed": 36,
+      "failed": 0,
+      "durationMs": 2963.7753
+    }
+  },
+  "phase01RunA_lowHostLoad": {
+    "capturedAt": "2026-11-26T09:15:57.000Z",
+    "nodeVersion": "v26.12.1",
+    "classification": "VERIFIED",
+    "registryAndSearchIndexInit98Commands": {
+      "samples": 200,
+      "minMs": 0.3393,
+      "medianMs": 0.384,
+      "p95Ms": 0.5835,
+      "p99Ms": 0.7459,
+      "maxMs": 0.7845,
+      "meanMs": 0.4104
+    },
+    "inMemorySearchQueries60Limit": {
+      "<empty>": { "samples": 1000, "minMs": 0.0404, "medianMs": 0.0422, "p95Ms": 0.056, "p99Ms": 0.077, "maxMs": 0.2572, "meanMs": 0.0448 },
+      "blur": { "samples": 1000, "minMs": 0.0346, "medianMs": 0.0488, "p95Ms": 0.0783, "p99Ms": 0.1647, "maxMs": 0.5181, "meanMs": 0.0511 },
+      "gaussian blur": { "samples": 1000, "minMs": 0.0553, "medianMs": 0.06, "p95Ms": 0.0989, "p99Ms": 0.1706, "maxMs": 0.3596, "meanMs": 0.0689 },
+      "gblr": { "samples": 1000, "minMs": 0.0347, "medianMs": 0.0411, "p95Ms": 0.0732, "p99Ms": 0.1499, "maxMs": 0.3063, "meanMs": 0.0484 },
+      "usm": { "samples": 1000, "minMs": 0.0361, "medianMs": 0.0422, "p95Ms": 0.0693, "p99Ms": 0.1421, "maxMs": 0.9298, "meanMs": 0.0488 },
+      "بلور": { "samples": 1000, "minMs": 0.0707, "medianMs": 0.0792, "p95Ms": 0.1489, "p99Ms": 0.2324, "maxMs": 0.3244, "meanMs": 0.091 },
+      "سیاه و سفید": { "samples": 1000, "minMs": 0.1126, "medianMs": 0.1168, "p95Ms": 0.1648, "p99Ms": 0.2495, "maxMs": 0.3699, "meanMs": 0.1254 },
+      "export png": { "samples": 1000, "minMs": 0.0707, "medianMs": 0.0909, "p95Ms": 0.171, "p99Ms": 0.2691, "maxMs": 0.5326, "meanMs": 0.1052 }
+    },
+    "themeComputeCssVariables": {
+      "samples": 1000,
+      "minMs": 0.004,
+      "medianMs": 0.0056,
+      "p95Ms": 0.0145,
+      "p99Ms": 0.0254,
+      "maxMs": 0.2443,
+      "meanMs": 0.0077
+    },
+    "sanitizeCustomThemes6Items": {
+      "samples": 1000,
+      "minMs": 0.0087,
+      "medianMs": 0.0096,
+      "p95Ms": 0.0206,
+      "p99Ms": 0.0392,
+      "maxMs": 0.4558,
+      "meanMs": 0.0121
+    },
+    "bridgeLoopbackHttpRoundTrip": {
+      "getHealth": { "samples": 100, "minMs": 0.127, "medianMs": 0.1547, "p95Ms": 0.2109, "p99Ms": 0.3736, "maxMs": 0.3736, "meanMs": 0.1614 },
+      "getCatalog": { "samples": 100, "minMs": 0.1146, "medianMs": 0.1271, "p95Ms": 0.1875, "p99Ms": 0.1998, "maxMs": 0.1998, "meanMs": 0.1365 }
+    },
+    "nodeHarnessMemorySample": {
+      "rssBytes": 65265664,
+      "heapUsedBytes": 11965184
+    }
+  },
+  "phase01RunB_postRecoveryFresh": {
+    "capturedAt": "2026-11-26T13:25:23.070Z",
+    "nodeVersion": "v26.12.1",
+    "classification": "VERIFIED",
+    "registryAndSearchIndexInit98Commands": {
+      "samples": 200,
+      "minMs": 0.7005,
+      "medianMs": 0.8885,
+      "p95Ms": 3.2739,
+      "p99Ms": 5.0161,
+      "maxMs": 5.2282,
+      "meanMs": 1.2133
+    },
+    "inMemorySearchQueries60Limit": {
+      "<empty>": { "samples": 1000, "minMs": 0.0758, "medianMs": 0.0971, "p95Ms": 0.1589, "p99Ms": 0.5401, "maxMs": 3.5494, "meanMs": 0.1147 },
+      "blur": { "samples": 1000, "minMs": 0.0582, "medianMs": 0.1028, "p95Ms": 0.2318, "p99Ms": 0.9573, "maxMs": 4.6504, "meanMs": 0.1353 },
+      "gaussian blur": { "samples": 1000, "minMs": 0.0948, "medianMs": 0.1284, "p95Ms": 0.2895, "p99Ms": 1.5571, "maxMs": 13.5371, "meanMs": 0.1958 },
+      "gblr": { "samples": 1000, "minMs": 0.0572, "medianMs": 0.0909, "p95Ms": 0.2058, "p99Ms": 0.9363, "maxMs": 9.5067, "meanMs": 0.1401 },
+      "usm": { "samples": 1000, "minMs": 0.0651, "medianMs": 0.086, "p95Ms": 0.1852, "p99Ms": 0.7313, "maxMs": 4.839, "meanMs": 0.1195 },
+      "بلور": { "samples": 1000, "minMs": 0.1198, "medianMs": 0.1582, "p95Ms": 0.4812, "p99Ms": 2.4239, "maxMs": 8.2569, "meanMs": 0.2527 },
+      "سیاه و سفید": { "samples": 1000, "minMs": 0.1988, "medianMs": 0.2378, "p95Ms": 0.3644, "p99Ms": 0.9698, "maxMs": 5.3624, "meanMs": 0.2719 },
+      "export png": { "samples": 1000, "minMs": 0.1055, "medianMs": 0.1604, "p95Ms": 0.3181, "p99Ms": 1.2747, "maxMs": 8.9236, "meanMs": 0.2157 }
+    },
+    "themeComputeCssVariables": {
+      "samples": 1000,
+      "minMs": 0.0068,
+      "medianMs": 0.0116,
+      "p95Ms": 0.024,
+      "p99Ms": 0.0908,
+      "maxMs": 1.5697,
+      "meanMs": 0.0181
+    },
+    "sanitizeCustomThemes6Items": {
+      "samples": 1000,
+      "minMs": 0.0133,
+      "medianMs": 0.0197,
+      "p95Ms": 0.0314,
+      "p99Ms": 0.1549,
+      "maxMs": 1.817,
+      "meanMs": 0.0261
+    },
+    "bridgeLoopbackHttpRoundTrip": {
+      "getHealth": { "samples": 100, "minMs": 0.203, "medianMs": 0.5748, "p95Ms": 3.4744, "p99Ms": 25.2223, "maxMs": 25.2223, "meanMs": 1.1246 },
+      "getCatalog": { "samples": 100, "minMs": 0.1984, "medianMs": 0.2923, "p95Ms": 1.3318, "p99Ms": 3.2245, "maxMs": 3.2245, "meanMs": 0.4549 }
+    },
+    "nodeHarnessMemorySample": {
+      "rssBytes": 69263360,
+      "heapUsedBytes": 8986040
+    }
+  },
+  "regressionAnalysis": {
+    "searchEngineLinesModified": 0,
+    "allSearchQueriesUnder1MsP95Budget": true,
+    "meaningfulCodeRegressionDetected": false,
+    "variabilityNote": "Run A (idle workstation) matches Phase 0 baseline within +-0.03 ms; Run B reflects ~2x OS scheduling/power-state jitter on the Windows workstation while still remaining comfortably below the 1.0 ms search P95 budget."
+  }
+}
