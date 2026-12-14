@@ -24,8 +24,8 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Quiet Trigger by VAYRO — Background Helper & Global Hotkey Service")]
 [assembly: AssemblyCompany("VAYRO")]
 [assembly: AssemblyProduct("Quiet Trigger by VAYRO")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 namespace Vayro.QuietTrigger
 {
@@ -798,7 +798,7 @@ namespace Vayro.QuietTrigger
         private static void CheckForUpdates()
         {
             MessageBox.Show(
-                "Quiet Trigger by VAYRO\r\nInstalled Version: 2.1.0\r\n\r\nQuiet Trigger runs 100% locally and never phones home automatically.\r\nCheck your VAYRO release channel for newer 2.x builds.",
+                "Quiet Trigger by VAYRO\r\nInstalled Version: 2.2.0\r\n\r\nQuiet Trigger runs 100% locally and never phones home automatically.\r\nCheck your VAYRO release channel for newer 2.x builds.",
                 "Quiet Trigger — Version & Updates",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information

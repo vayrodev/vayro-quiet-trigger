@@ -1,10 +1,10 @@
 {
-  "schemaVersion": "2.0.0",
+  "schemaVersion": "2.1.0",
   "project": "Quiet Trigger by VAYRO (vayro-quiet-trigger)",
   "branch": "development/quiet-trigger-next",
   "originalBaselineCommit": "fbab544419281d891b8226385a611e53f1662bbb",
   "phase0Commit": "e0aaae7604a87c6e40e87ae0afe8cc4aea9e8c59",
-  "updatedAt": "2026-12-14T14:37:31.159Z",
+  "updatedAt": "2026-12-14T14:42:40.308Z",
   "summaryCounts": {
     "total": 41,
     "originalAuditBaseline": 28,
@@ -13,10 +13,10 @@
     "phase01V2ExternalAudit": 2,
     "phase01FinalDataIntegrity": 3,
     "phase01FinalHostAcceptanceDeferred": 2,
-    "fixed": 30,
+    "fixed": 31,
     "fixedRuntimeUnverified": 0,
     "partiallyFixed": 3,
-    "deferredOpen": 8
+    "deferredOpen": 7
   },
   "issues": [
     {
@@ -1127,8 +1127,8 @@
       "priority": "P3",
       "origin": "PROJECT_AUDIT_BASELINE",
       "originalVerificationStatus": "VERIFIED",
-      "phase01Status": "DEFERRED",
-      "runtimeVerification": "OPEN (untouched in Phase 01)",
+      "phase01Status": "FIXED",
+      "runtimeVerification": "VERIFIED (Bumped version cleanly to 2.2.0 across package.json, manifest.json, settingsUI.js, QuietTriggerHelper.cs, and built VAYRO-Quiet-Trigger-Setup-2.2.0-x64.exe + .ccx)",
       "targetPhase": "Phase 10"
     },
     {

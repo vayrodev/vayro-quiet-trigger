@@ -235,7 +235,7 @@ class SettingsUI {
 
       <section class="settings-section settings-about">
         <div class="settings-section-title">About Quiet Trigger</div>
-        <div class="about-line"><strong>Quiet Trigger</strong> by <strong>VAYRO</strong> · v2.1.0</div>
+        <div class="about-line"><strong>Quiet Trigger</strong> by <strong>VAYRO</strong> · v2.2.0</div>
         <div class="about-line muted">Less searching. More creating.</div>
         <div class="about-line">Adobe Photoshop UXP API v2 · Manifest v5 · 100% Local &amp; Offline</div>
         <div class="about-line muted">Registered commands: ${this._registry.size()} · Active theme: ${escapeHtml(state.auroraTheme.customName || state.auroraTheme.preset)}</div>
