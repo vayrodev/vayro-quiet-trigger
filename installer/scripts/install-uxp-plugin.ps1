@@ -1,4 +1,4 @@
-# Copyright 2026 erf81
+﻿# Copyright 2026 erf81
 # SPDX-License-Identifier: Apache-2.0
 
 <#
@@ -129,14 +129,16 @@ foreach ($entry in $backedUpStates) {
     }
 }
 
-# 7. Verify installation & confirm zero duplicates
+# 7. Verify installation & confirm zero duplicates (version-dynamic — INST-001)
+$expectedVerMatch = [regex]::Match((Split-Path -Leaf $CcxPath), '(\d+\.\d+\.\d+)')
+$verPattern = if ($expectedVerMatch.Success) { [regex]::Escape($expectedVerMatch.Groups[1].Value) } else { '\d+\.\d+\.\d+' }
 $postList = (& $upia /list all 2>&1) -join "`n"
-$hasQuietTrigger = ($postList -match "Enabled\s+Quiet Trigger\s+2\.1\.0")
+$hasQuietTrigger = ($postList -match "Enabled\s+Quiet Trigger\s+$verPattern")
 $hasLegacyZau    = ($postList -match "ZAU Console")
-Write-InstallLog "Verification: QuietTrigger210Enabled=$hasQuietTrigger LegacyZauPresent=$hasLegacyZau"
+Write-InstallLog "Verification: QuietTriggerEnabled=$hasQuietTrigger ExpectedVersionPattern=$verPattern LegacyZauPresent=$hasLegacyZau"
 
 if (-not $hasQuietTrigger) {
-    Write-InstallLog "WARNING: UPIA verification did not confirm Quiet Trigger 2.1.0 Enabled."
+    Write-InstallLog "WARNING: UPIA verification did not confirm Quiet Trigger ($verPattern) Enabled."
     exit 2
 }
 

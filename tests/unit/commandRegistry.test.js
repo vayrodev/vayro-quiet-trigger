@@ -8,7 +8,13 @@ test('CommandRegistry loads all 8 categories with unique IDs and real handlers',
   const registry = createDefaultRegistry();
   const all = registry.getAll();
 
-  assert.ok(all.length >= 90, `Expected >= 90 commands, got ${all.length}`);
+  assert.equal(all.length, 100, `Expected exactly 100 built-in commands (98 baseline + setOpacity + setFillOpacity), got ${all.length}`);
+  assert.ok(registry.getById('layer.setOpacity'), 'layer.setOpacity must be registered');
+  assert.ok(registry.getById('layer.setFillOpacity'), 'layer.setFillOpacity must be registered');
+
+  const applyMask = registry.getById('layer.applyMask');
+  assert.ok(applyMask);
+  assert.equal(applyMask.requiresLayerMask, true, 'layer.applyMask must require an active layer mask');
 
   const ids = new Set();
   for (const cmd of all) {
@@ -25,7 +31,7 @@ test('CommandRegistry loads all 8 categories with unique IDs and real handlers',
     assert.equal(typeof cmd.handler, 'function', `Missing handler for ${cmd.id}`);
   }
 
-  for (const cat of CATEGORIES.filter((c) => c !== 'All')) {
+  for (const cat of CATEGORIES.filter((c) => c !== 'All' && c !== 'Actions')) {
     const inCat = registry.getByCategory(cat);
     assert.ok(inCat.length > 0, `Category ${cat} should not be empty`);
   }

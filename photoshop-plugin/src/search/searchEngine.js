@@ -8,7 +8,8 @@
  */
 'use strict';
 
-const { normalizeText, expandPersianQuery } = require('./persianAliases');
+const { normalizeText, expandPersianQuery, expandOptionalSuggestions } = require('./persianAliases');
+const { evaluateCommandAvailability, MASK_STATE } = require('../core/contextDetector.js');
 
 /**
  * Computes fuzzy subsequence score between query and target (0 if no match).
@@ -41,6 +42,50 @@ function fuzzySubsequenceScore(query, target) {
   return 20 + maxConsecutive * 4 + wordStarts * 5 + Math.round(tightness * 15) - Math.min(firstMatchIdx, 15);
 }
 
+/**
+ * Computes a gentle context-aware ranking boost without hiding any command (Phase 07).
+ * Returns 0 when no context is supplied so calls without context remain 100% deterministic.
+ */
+function computeContextBoost(cmd, context) {
+  if (!cmd || !context || typeof context !== 'object') return 0;
+
+  let boost = 0;
+
+  if (!context.hasDocument) {
+    if (cmd.id === 'doc.new' || cmd.id === 'doc.open') boost += 12;
+    else if (cmd.requiresDocument) boost -= 6;
+    return boost;
+  }
+
+  if (context.hasSelection) {
+    if (cmd.requiresSelection || cmd.id === 'selection.deselect' || cmd.id === 'doc.cropToSelection') {
+      boost += 12;
+    } else if (cmd.id === 'layer.createMask') {
+      boost += 6;
+    }
+  }
+
+  if (context.layerMaskState === MASK_STATE.PRESENT || (context.hasLayerMask && context.layerMaskState !== MASK_STATE.UNKNOWN)) {
+    if (cmd.requiresLayerMask) boost += 14;
+  }
+
+  if (context.isGroupLayer) {
+    if (cmd.requiresGroupLayer || cmd.id === 'layer.ungroup') boost += 14;
+  }
+
+  if (typeof context.selectedLayerCount === 'number' && context.selectedLayerCount >= 2) {
+    if (cmd.requiresMultipleLayers || cmd.id === 'layer.group') boost += 12;
+  }
+
+  if (context.isSmartObject || context.isTextLayer) {
+    if (cmd.id === 'layer.rasterize') boost += 8;
+  } else if (context.isPixelLayer && cmd.id === 'layer.convertToSmartObject') {
+    boost += 4;
+  }
+
+  return boost;
+}
+
 class SearchEngine {
   constructor(commands = []) {
     this._index = [];
@@ -55,6 +100,11 @@ class SearchEngine {
       const descNorm = normalizeText(cmd.description || '');
       const keywordsNorm = (cmd.keywords || []).map(normalizeText);
       const aliasesNorm = (cmd.aliases || []).map(normalizeText);
+      const acronym = nameNorm
+        .split(' ')
+        .filter(Boolean)
+        .map((w) => w[0])
+        .join('');
       const allTokensText = [nameNorm, categoryNorm, subNorm, ...keywordsNorm, ...aliasesNorm, descNorm].join(' ');
       return {
         command: cmd,
@@ -64,6 +114,7 @@ class SearchEngine {
         descNorm,
         keywordsNorm,
         aliasesNorm,
+        acronym,
         allTokensText,
       };
     });
@@ -114,12 +165,15 @@ class SearchEngine {
       best = Math.max(best, 50);
     }
 
-    // 5. Multi-word token matching (all words must appear somewhere)
-    const tokens = queryNorm.split(' ').filter(Boolean);
-    if (tokens.length > 1) {
+    // 5. Multi-word token matching (all meaningful words must appear somewhere;
+    // treat connector words "and" / "&" / "/" equivalently so "black and white" matches "Black & White")
+    const rawTokens = queryNorm.split(' ').filter(Boolean);
+    const tokens = rawTokens.filter((t) => t !== 'and' && t !== '&' && t !== '/');
+    const effectiveTokens = tokens.length > 0 ? tokens : rawTokens;
+    if (rawTokens.length > 1 && effectiveTokens.length > 0) {
       let matchedTokens = 0;
       let tokenScore = 0;
-      for (const tok of tokens) {
+      for (const tok of effectiveTokens) {
         if (entry.nameNorm.includes(tok)) {
           matchedTokens++;
           tokenScore += 32;
@@ -134,8 +188,17 @@ class SearchEngine {
           }
         }
       }
-      if (matchedTokens === tokens.length) {
+      if (matchedTokens === effectiveTokens.length) {
         best = Math.max(best, 60 + Math.min(tokenScore, 60));
+      }
+    }
+
+    // 5b. Acronym intelligence (e.g. "gb" -> Gaussian Blur, "fch" -> Flip Canvas Horizontal)
+    if (queryNorm.length >= 2 && !queryNorm.includes(' ') && entry.acronym) {
+      if (entry.acronym === queryNorm) {
+        best = Math.max(best, 92);
+      } else if (entry.acronym.startsWith(queryNorm)) {
+        best = Math.max(best, 76);
       }
     }
 
@@ -172,6 +235,7 @@ class SearchEngine {
       favorites = [],
       recentCommands = [],
       disabledCategories = [],
+      context = null,
       limit = 50,
     } = options;
 
@@ -182,6 +246,7 @@ class SearchEngine {
 
     const queryNorm = normalizeText(query);
     const extraTerms = expandPersianQuery(queryNorm);
+    const optionalTerms = expandOptionalSuggestions(queryNorm);
 
     const results = [];
 
@@ -213,17 +278,30 @@ class SearchEngine {
         continue;
       }
 
-      const baseScore = this._scoreItem(entry, queryNorm, extraTerms);
+      let baseScore = this._scoreItem(entry, queryNorm, extraTerms);
+      let isOptionalSuggestion = false;
+      if (baseScore <= 0 && optionalTerms.length > 0) {
+        // Lower-ranked optional suggestion from Finglish / wrong keyboard layout (never auto-executed)
+        for (const optTerm of optionalTerms) {
+          const optScore = this._scoreItem(entry, optTerm, null);
+          if (optScore > 0) {
+            baseScore = Math.max(baseScore, Math.min(45, Math.round(optScore * 0.45)));
+            isOptionalSuggestion = true;
+          }
+        }
+      }
       if (baseScore <= 0) continue;
 
-      let finalScore = baseScore;
-      if (isFavorite) finalScore += 14;
+      // Protect exact name/alias matches (>= 120) from being displaced by context boosts
+      const isExactMatch = baseScore >= 120;
+      let finalScore = baseScore + (isExactMatch ? 0 : computeContextBoost(cmd, context));
+      if (isFavorite) finalScore += isExactMatch ? 4 : 14;
       if (isRecent) {
         const recIdx = recentOrder.get(cmd.id);
-        finalScore += Math.max(2, 10 - recIdx);
+        finalScore += isExactMatch ? 2 : Math.max(2, 10 - recIdx);
       }
 
-      results.push({ command: cmd, score: finalScore, isFavorite, isRecent });
+      results.push({ command: cmd, score: finalScore, isFavorite, isRecent, isOptionalSuggestion });
     }
 
     results.sort((a, b) => {
@@ -233,9 +311,49 @@ class SearchEngine {
 
     return limit > 0 ? results.slice(0, limit) : results;
   }
+
+  /**
+   * Milestone D: Returns up to 3 relevant, currently available suggestions for an empty query
+   * based on actual Photoshop context, favorites, and recent use.
+   * Handles UNKNOWN mask state independently from ABSENT (never suggests mask ops on UNKNOWN).
+   */
+  getSmartSuggestions(context, options = {}) {
+    const maxCount = typeof options.limit === 'number' && options.limit > 0 ? Math.min(options.limit, 3) : 3;
+    const favorites = new Set(options.favorites || []);
+    const recentOrder = new Map((options.recentCommands || []).map((id, i) => [id, i]));
+    const disabledSet = new Set(options.disabledCategories || []);
+
+    const candidates = [];
+    for (const entry of this._index) {
+      const cmd = entry.command;
+      if (disabledSet.has(cmd.category)) continue;
+      if (cmd.destructive) continue; // Never surface destructive commands as unprompted suggestions
+      const avail = evaluateCommandAvailability(cmd, context);
+      if (!avail.allowed) continue;
+
+      const ctxBoost = computeContextBoost(cmd, context);
+      const isFav = favorites.has(cmd.id);
+      const isRec = recentOrder.has(cmd.id);
+      let score = ctxBoost;
+      if (isFav) score += 8;
+      if (isRec) score += Math.max(2, 8 - recentOrder.get(cmd.id));
+
+      if (score > 0) {
+        candidates.push({ command: cmd, score, isFavorite: isFav, isRecent: isRec });
+      }
+    }
+
+    candidates.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.command.name.localeCompare(b.command.name);
+    });
+
+    return candidates.slice(0, maxCount);
+  }
 }
 
 module.exports = {
   SearchEngine,
   fuzzySubsequenceScore,
+  computeContextBoost,
 };

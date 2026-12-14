@@ -26,6 +26,7 @@ const CATEGORIES = Object.freeze([
   'Document',
   'View',
   'Export',
+  'Actions',
 ]);
 
 class CommandRegistry {
@@ -69,6 +70,30 @@ class CommandRegistry {
 
   size() {
     return this._commands.size;
+  }
+
+  /**
+   * Replaces dynamically discovered user Photoshop Action commands without
+   * mutating any built-in command IDs.
+   */
+  replaceUserActions(actionCommands = []) {
+    for (const [id, cmd] of this._commands.entries()) {
+      if (cmd && cmd.isUserAction) {
+        this._commands.delete(id);
+      }
+    }
+    let added = 0;
+    for (const actCmd of actionCommands || []) {
+      if (!actCmd || !actCmd.id || !actCmd.isUserAction) continue;
+      if (this._commands.has(actCmd.id)) continue; // Never shadow a built-in command ID
+      this.register(actCmd);
+      added++;
+    }
+    return added;
+  }
+
+  getUserActions() {
+    return this.getAll().filter((c) => Boolean(c.isUserAction));
   }
 }
 

@@ -21,11 +21,20 @@ param(
     [string]$PresetOverride = "",
     [string]$CustomThemeJson = "",
     [string]$InitialQuery = "",
-    [string]$CaptureOut = ""
+    [string]$CaptureOut = "",
+    [long]$HotkeyTimestampTicks = 0,
+    [string]$TimingOut = ""
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
+
+$script:_tFreq = [double][System.Diagnostics.Stopwatch]::Frequency
+$script:_tStartTicks = if ($HotkeyTimestampTicks -gt 0) { $HotkeyTimestampTicks } else { [System.Diagnostics.Stopwatch]::GetTimestamp() }
+$script:_tScriptStart = [System.Diagnostics.Stopwatch]::GetTimestamp()
+function Get-ElapsedFromStartMs([long]$ticks) {
+    return [Math]::Round((($ticks - $script:_tStartTicks) * 1000.0) / $script:_tFreq, 2)
+}
 
 if ($Hotkey -eq "Ctrl+Space") {
     Write-Warning "OVERRIDE ENABLED: Ctrl+Space replaces Adobe Photoshop's native temporary Zoom In shortcut while Quiet Trigger is running."
@@ -62,10 +71,12 @@ if (Test-Path $sessionPath) {
     exit 1
 }
 
+$script:_tBeforeWpfAsm = [System.Diagnostics.Stopwatch]::GetTimestamp()
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 Add-Type -AssemblyName System.Windows.Forms
+$script:_tAfterWpfAsm = [System.Diagnostics.Stopwatch]::GetTimestamp()
 
 Add-Type @"
 using System;
@@ -88,6 +99,7 @@ public static class ZauWin32 {
     public static extern bool SetForegroundWindow(IntPtr hWnd);
 }
 "@
+$script:_tAfterAddType = [System.Diagnostics.Stopwatch]::GetTimestamp()
 
 # ============================================================================
 # ZAU AURORA THEME PRESETS & HELPERS (mirrors src/theme/themeSystem.js)
@@ -561,6 +573,72 @@ function Get-MatchScore {
 }
 
 # ============================================================================
+# CONTEXT-AWARE COMMAND AVAILABILITY GUARD (mirrors contextDetector.js)
+# ============================================================================
+function Test-CommandAvailability {
+    param($Cmd, $Context)
+    if ($null -eq $Cmd) { return @{ Allowed = $false; Reason = "Unknown command."; Suggestion = $null } }
+
+    $hasDoc        = [bool](Get-PropVal $Context "hasDocument" $false)
+    $hasLayer      = [bool](Get-PropVal $Context "hasActiveLayer" $false)
+    $selCount      = [int](Get-PropVal $Context "selectedLayerCount" 0)
+    $isLocked      = [bool](Get-PropVal $Context "isLocked" $false)
+    $isPixel       = [bool](Get-PropVal $Context "isPixelLayer" $false)
+    $isSO          = [bool](Get-PropVal $Context "isSmartObject" $false)
+    $isGroup       = [bool](Get-PropVal $Context "isGroupLayer" $false)
+    $hasSel        = [bool](Get-PropVal $Context "hasSelection" $false)
+    $hasMask       = [bool](Get-PropVal $Context "hasLayerMask" $false)
+    $maskState     = [string](Get-PropVal $Context "layerMaskState" "ABSENT")
+    $layerKind     = [string](Get-PropVal $Context "layerKind" "unsupported")
+    $layerName     = [string](Get-PropVal $Context "layerName" "Active Layer")
+    $colorMode     = [string](Get-PropVal $Context "colorMode" "")
+
+    if ([bool](Get-PropVal $Cmd "requiresDocument" $false) -and -not $hasDoc) {
+        return @{ Allowed = $false; Reason = "Requires an open document."; Suggestion = "Open or create a document first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresLayer" $false) -and -not $hasLayer) {
+        return @{ Allowed = $false; Reason = "No active layer selected."; Suggestion = "Select a layer in the Layers panel." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresMultipleLayers" $false) -and $selCount -lt 2) {
+        return @{ Allowed = $false; Reason = "Select at least 2 layers."; Suggestion = "Hold Ctrl/Shift to select multiple layers." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresSingleLayer" $false) -and $selCount -gt 1) {
+        return @{ Allowed = $false; Reason = "Select a single layer to run this command."; Suggestion = "Select only one layer in the Layers panel." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresUnlockedLayer" $false) -and $isLocked) {
+        return @{ Allowed = $false; Reason = "Layer `"$layerName`" is locked."; Suggestion = "Unlock or duplicate the layer first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresPixelOrSmartObject" $false) -and $hasLayer -and -not $isPixel -and -not $isSO) {
+        return @{ Allowed = $false; Reason = "Requires a pixel layer or Smart Object (current: $layerKind)."; Suggestion = "Convert to Smart Object or rasterize first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresPixelLayer" $false) -and $hasLayer -and -not $isPixel) {
+        return @{ Allowed = $false; Reason = "Requires a pixel layer (current: $layerKind)."; Suggestion = "Rasterize the layer or select a pixel layer." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresSelection" $false) -and -not $hasSel) {
+        return @{ Allowed = $false; Reason = "Requires an active selection."; Suggestion = "Make a selection first." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresGroupLayer" $false) -and -not $isGroup) {
+        return @{ Allowed = $false; Reason = "Requires a layer group."; Suggestion = "Select a group folder in the Layers panel." }
+    }
+    if ([bool](Get-PropVal $Cmd "requiresLayerMask" $false) -and -not $hasMask) {
+        if ($maskState -eq "UNKNOWN") {
+            return @{ Allowed = $false; Reason = "Layer mask status not confirmed yet."; Suggestion = "Select a pixel layer with a mask." }
+        }
+        return @{ Allowed = $false; Reason = "Active layer does not have a layer mask."; Suggestion = "Create a layer mask first." }
+    }
+    $badModes = Get-PropVal $Cmd "unsupportedColorModes" $null
+    if ($badModes -and $colorMode) {
+        $cmLow = $colorMode.ToLowerInvariant()
+        foreach ($bm in @($badModes)) {
+            if ($bm -and $cmLow.Contains(([string]$bm).ToLowerInvariant())) {
+                return @{ Allowed = $false; Reason = "Not supported in $colorMode color mode."; Suggestion = "Convert document to RGB Color." }
+            }
+        }
+    }
+    return @{ Allowed = $true; Reason = $null; Suggestion = $null }
+}
+
+# ============================================================================
 # VAYRO QUIET TRIGGER FLOATING PALETTE + THEME STUDIO + SETTINGS
 # ============================================================================
 function Show-ZauFloatingPalette {
@@ -599,22 +677,16 @@ function Show-ZauFloatingPalette {
         }
     }
 
-    # Resolve current theme (bridge -> local fallback -> Aurora default)
-    $themeResp = $null
-    try { $themeResp = Invoke-ZauBridge -Method GET -Path "/theme" } catch {}
+    # Resolve current theme directly from single GET /catalog response (PERF-001: 1 HTTP call instead of 3)
     $fallbackData = Load-LocalThemeFallback
 
-    $script:activeTheme = if ($themeResp -and $themeResp.theme) {
-        Sanitize-Theme $themeResp.theme
-    } elseif ($catalog.theme) {
+    $script:activeTheme = if ($catalog.theme) {
         Sanitize-Theme $catalog.theme
     } else {
         $fallbackData.theme
     }
 
-    $rawSaved = if ($themeResp -and $null -ne $themeResp.savedCustomThemes) {
-        @($themeResp.savedCustomThemes)
-    } elseif ($null -ne $catalog.savedCustomThemes) {
+    $rawSaved = if ($null -ne $catalog.savedCustomThemes) {
         @($catalog.savedCustomThemes)
     } else {
         @($fallbackData.savedCustomThemes)
@@ -622,6 +694,15 @@ function Show-ZauFloatingPalette {
     $script:savedCustomThemes = New-Object System.Collections.ArrayList
     foreach ($scItem in $rawSaved) {
         if ($null -ne $scItem) { [void]$script:savedCustomThemes.Add($scItem) }
+    }
+
+    $catalogSettings = Get-PropVal $catalog "settings" $null
+    $script:bridgeProtocolVersion = [int](Get-PropVal $catalog "protocolVersion" 2)
+    $script:explicitTargetChosen = $false
+    $script:confirmDestructiveActions = [bool](Get-PropVal $catalogSettings "confirmDestructiveActions" $true)
+    $disabledCatSet = @{}
+    foreach ($dc in @(Get-PropVal $catalogSettings "disabledCategories" @())) {
+        if ($dc) { $disabledCatSet[([string]$dc).ToLowerInvariant()] = $true }
     }
 
     # Optional visual QA overrides (non-persistent unless applied)
@@ -653,10 +734,6 @@ function Show-ZauFloatingPalette {
 
     $docSummary = "No open document"
     $liveCtx = $catalog.context
-    try {
-        $ctxResp = Invoke-ZauBridge -Method GET -Path "/context"
-        if ($ctxResp -and $ctxResp.context) { $liveCtx = $ctxResp.context }
-    } catch {}
     if ($liveCtx -and $liveCtx.hasDocument) {
         $docSummary = "$($liveCtx.documentName)  ·  $($liveCtx.width)x$($liveCtx.height)px  ·  $($liveCtx.layerName)"
     }
@@ -855,6 +932,7 @@ function Show-ZauFloatingPalette {
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
@@ -911,13 +989,79 @@ function Show-ZauFloatingPalette {
                                 <ComboBox Name="CategoryCombo" Style="{StaticResource AuroraCombo}" Width="168" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </DockPanel>
 
+                            <!-- INLINE ERROR / FEEDBACK BANNER (UX-001) -->
+                            <Border Name="ErrorBanner" Grid.Row="2" Visibility="Collapsed" CornerRadius="10"
+                                    Background="#33FF454F" BorderBrush="#99FF454F" BorderThickness="1"
+                                    Padding="12,8" Margin="0,0,0,10">
+                                <DockPanel>
+                                    <Border Name="BtnDismissError" DockPanel.Dock="Right" Width="22" Height="22" CornerRadius="6"
+                                            Background="#22FFFFFF" Cursor="Hand" VerticalAlignment="Center" Margin="8,0,0,0">
+                                        <TextBlock Text="×" Foreground="#FFE5E7" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                                    </Border>
+                                    <TextBlock Name="ErrorBannerText" Text="" Foreground="#FFE5E7"
+                                               FontFamily="Segoe UI" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Border>
+
                             <!-- SPACIOUS COMMAND RESULTS -->
-                            <ScrollViewer Name="ResultsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ScrollViewer Name="ResultsScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <ScrollViewer.Resources>
                                     <Style TargetType="ScrollBar" BasedOn="{StaticResource DarkScrollBar}"/>
                                 </ScrollViewer.Resources>
                                 <StackPanel Name="ResultsPanel" Margin="0,0,4,0"/>
                             </ScrollViewer>
+
+                            <!-- INLINE DESTRUCTIVE CONFIRMATION OVERLAY (BUG-002) -->
+                            <Border Name="ConfirmOverlay" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed"
+                                    Background="#CC0B0F1A" CornerRadius="14" Padding="24">
+                                <Border VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="440"
+                                        Background="#1A2133" BorderBrush="#88FF454F" BorderThickness="1.2" CornerRadius="14" Padding="20">
+                                    <StackPanel>
+                                        <TextBlock Name="ConfirmTitleText" Text="Confirm Destructive Action"
+                                                   FontFamily="Segoe UI" FontWeight="Bold" FontSize="15" Foreground="#FFF2F6FF" Margin="0,0,0,6"/>
+                                        <TextBlock Name="ConfirmBodyText" Text="" FontFamily="Segoe UI" FontSize="12.5"
+                                                   Foreground="#C4D0E8" TextWrapping="Wrap" Margin="0,0,0,16"/>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Border Name="BtnConfirmCancel" CornerRadius="8" Padding="14,7" Margin="0,0,8,0"
+                                                    Background="#26FFFFFF" Cursor="Hand">
+                                                <TextBlock Text="Cancel (Esc)" FontFamily="Segoe UI" FontSize="12" Foreground="#DCE4F4"/>
+                                            </Border>
+                                            <Border Name="BtnConfirmProceed" CornerRadius="8" Padding="14,7"
+                                                    Background="#E53945" Cursor="Hand">
+                                                <TextBlock Text="Confirm (Enter)" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="12" Foreground="#FFFFFF"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
+
+                            <!-- INLINE TEXT INPUT OVERLAY FOR RENAME LAYER (BUG-003) -->
+                            <Border Name="InputOverlay" Grid.Row="0" Grid.RowSpan="4" Visibility="Collapsed"
+                                    Background="#CC0B0F1A" CornerRadius="14" Padding="24">
+                                <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="420"
+                                        Background="#1A2133" BorderBrush="#884EA5FF" BorderThickness="1.2" CornerRadius="14" Padding="20">
+                                    <StackPanel>
+                                        <TextBlock Name="InputTitleText" Text="Rename Layer"
+                                                   FontFamily="Segoe UI" FontWeight="Bold" FontSize="15" Foreground="#FFF2F6FF" Margin="0,0,0,6"/>
+                                        <TextBlock Name="InputPromptText" Text="Enter a new name:" FontFamily="Segoe UI" FontSize="12"
+                                                   Foreground="#9AA8C4" Margin="0,0,0,10"/>
+                                        <Border Background="#111624" BorderBrush="#4EA5FF" BorderThickness="1" CornerRadius="8" Padding="10,7" Margin="0,0,0,16">
+                                            <TextBox Name="InputPromptBox" Background="Transparent" BorderThickness="0"
+                                                     Foreground="#F4F7FF" CaretBrush="#4EA5FF" FontFamily="Segoe UI" FontSize="13.5"/>
+                                        </Border>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                            <Border Name="BtnInputCancel" CornerRadius="8" Padding="14,7" Margin="0,0,8,0"
+                                                    Background="#26FFFFFF" Cursor="Hand">
+                                                <TextBlock Text="Cancel (Esc)" FontFamily="Segoe UI" FontSize="12" Foreground="#DCE4F4"/>
+                                            </Border>
+                                            <Border Name="BtnInputSubmit" CornerRadius="8" Padding="14,7"
+                                                    Background="#4EA5FF" Cursor="Hand">
+                                                <TextBlock Text="Apply (Enter)" FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="12" Foreground="#0B1020"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                            </Border>
                         </Grid>
 
                         <!-- ALTERNATE VIEW: BUILT-IN WPF ZAU THEME STUDIO -->
@@ -1143,6 +1287,34 @@ function Show-ZauFloatingPalette {
     $btnStudioSave    = $win.FindName("BtnStudioSaveCustom")
     $btnStudioCancel  = $win.FindName("BtnStudioCancel")
     $btnStudioApply   = $win.FindName("BtnStudioApply")
+    $errorBanner      = $win.FindName("ErrorBanner")
+    $errorBannerText  = $win.FindName("ErrorBannerText")
+    $btnDismissError  = $win.FindName("BtnDismissError")
+    $confirmOverlay   = $win.FindName("ConfirmOverlay")
+    $confirmTitleText = $win.FindName("ConfirmTitleText")
+    $confirmBodyText  = $win.FindName("ConfirmBodyText")
+    $btnConfirmCancel = $win.FindName("BtnConfirmCancel")
+    $btnConfirmProceed= $win.FindName("BtnConfirmProceed")
+    $inputOverlay     = $win.FindName("InputOverlay")
+    $inputTitleText   = $win.FindName("InputTitleText")
+    $inputPromptText  = $win.FindName("InputPromptText")
+    $inputPromptBox   = $win.FindName("InputPromptBox")
+    $btnInputCancel   = $win.FindName("BtnInputCancel")
+    $btnInputSubmit   = $win.FindName("BtnInputSubmit")
+
+    $script:pendingConfirmCmd = $null
+    $script:pendingInputCmd   = $null
+
+    $showErrorBanner = {
+        param([string]$Msg)
+        $errorBannerText.Text = $Msg
+        $errorBanner.Visibility = "Visible"
+    }
+    $hideErrorBanner = {
+        $errorBanner.Visibility = "Collapsed"
+        $errorBannerText.Text = ""
+    }
+    $btnDismissError.Add_MouseLeftButtonDown({ & $hideErrorBanner })
 
     $docText.Text = $docSummary
 
@@ -1160,6 +1332,7 @@ function Show-ZauFloatingPalette {
         @{ label = "Document"; value = "document" }
         @{ label = "View"; value = "view" }
         @{ label = "Export"; value = "export" }
+        @{ label = "Actions"; value = "actions" }
     )
     foreach ($ci in $categoryItems) {
         [void]$categoryCombo.Items.Add($ci.label)
@@ -1341,15 +1514,148 @@ function Show-ZauFloatingPalette {
         }
     }
 
+    $dispatchCommand = {
+        param($Cmd, [string]$InputValue = $null, [bool]$SkipConfirm = $false, $TypedArgs = $null, $Target = $null)
+        & $hideErrorBanner
+        $body = @{
+            commandId = $Cmd.id
+            skipConfirmation = $SkipConfirm
+        }
+        if ($null -ne $InputValue) {
+            $body.inputValue = $InputValue
+        }
+        if ($null -ne $TypedArgs) {
+            $body.typedArgs = $TypedArgs
+        }
+        if ($null -ne $Target) {
+            $body.target = $Target
+        }
+        try {
+            $resp = Invoke-ZauBridge -Method POST -Path "/execute" -Body $body
+            $execRes = if ($resp -and $resp.response) { $resp.response } else { $resp }
+            if ($execRes -and $execRes.ok -eq $true) {
+                $win.Close()
+                [void][ZauWin32]::SetForegroundWindow($psHwnd)
+                return
+            }
+            $errMsg = if ($execRes -and $execRes.error) { [string]$execRes.error } else { "Command failed to execute in Photoshop." }
+            $sugMsg = if ($execRes -and $execRes.suggestion) { " " + [string]$execRes.suggestion } else { "" }
+            & $showErrorBanner "$($Cmd.name): $errMsg$sugMsg"
+        } catch {
+            & $showErrorBanner "$($Cmd.name): $($_.Exception.Message)"
+        }
+    }
+
+    $closeConfirmModal = {
+        $script:pendingConfirmCmd = $null
+        $confirmOverlay.Visibility = "Collapsed"
+        $searchBox.Focus()
+    }
+    $closeInputModal = {
+        $script:pendingInputCmd = $null
+        $inputOverlay.Visibility = "Collapsed"
+        $searchBox.Focus()
+    }
+
+    $btnConfirmCancel.Add_MouseLeftButtonDown({ & $closeConfirmModal })
+    $btnConfirmProceed.Add_MouseLeftButtonDown({
+        if ($null -ne $script:pendingConfirmCmd) {
+            $targetCmd = $script:pendingConfirmCmd
+            & $closeConfirmModal
+            & $dispatchCommand $targetCmd $null $true
+        }
+    })
+    $btnInputCancel.Add_MouseLeftButtonDown({ & $closeInputModal })
+    $btnInputSubmit.Add_MouseLeftButtonDown({
+        if ($null -ne $script:pendingInputCmd) {
+            $targetCmd = $script:pendingInputCmd
+            $val = $inputPromptBox.Text.Trim()
+            if ([string]::IsNullOrWhiteSpace($val)) {
+                & $showErrorBanner "Please enter a non-empty value."
+                return
+            }
+            & $closeInputModal
+            & $dispatchCommand $targetCmd $val $true
+        }
+    })
+
     $executeSelected = {
         $idx = $script:selectedIndex
         if ($idx -ge 0 -and $idx -lt $script:filtered.Count) {
             $cmd = $script:filtered[$idx]
-            $win.Close()
-            [void][ZauWin32]::SetForegroundWindow($psHwnd)
-            try {
-                [void](Invoke-ZauBridge -Method POST -Path "/execute" -Body @{ commandId = $cmd.id })
-            } catch {}
+            $v3Kind = Get-PropVal $cmd "_v3Kind" ""
+            if ($v3Kind -eq "layer") {
+                try {
+                    $selResp = Invoke-ZauBridge -Method POST -Path "/select-target" -Body @{
+                        kind = "layer"
+                        documentId = $cmd._target.documentId
+                        layerId = $cmd._target.layerId
+                    }
+                    $r = if ($selResp -and $selResp.response) { $selResp.response } else { $selResp }
+                    if ($r -and $r.ok -eq $true) {
+                        $win.Close()
+                        [void][ZauWin32]::SetForegroundWindow($psHwnd)
+                        return
+                    }
+                    & $showErrorBanner $(if ($r -and $r.error) { [string]$r.error } else { "Could not select layer." })
+                } catch {
+                    & $showErrorBanner $_.Exception.Message
+                }
+                return
+            }
+            if ($v3Kind -eq "document") {
+                try {
+                    $docResp = Invoke-ZauBridge -Method POST -Path "/select-target" -Body @{
+                        kind = "document"
+                        documentId = $cmd._target.documentId
+                    }
+                    $r = if ($docResp -and $docResp.response) { $docResp.response } else { $docResp }
+                    if ($r -and $r.ok -eq $true) {
+                        $win.Close()
+                        [void][ZauWin32]::SetForegroundWindow($psHwnd)
+                        return
+                    }
+                    & $showErrorBanner $(if ($r -and $r.error) { [string]$r.error } else { "Could not switch document." })
+                } catch {
+                    & $showErrorBanner $_.Exception.Message
+                }
+                return
+            }
+            if ($v3Kind -eq "typed_intent") {
+                $isAmb = [bool](Get-PropVal $cmd "_ambiguous" $false)
+                if ($isAmb -and -not $script:explicitTargetChosen) {
+                    & $showErrorBanner "Multiple matching layers found. Use Up/Down arrows to select the exact group path first."
+                    return
+                }
+                & $dispatchCommand $cmd._baseCmd $null $false $cmd._typedArgs $cmd._target
+                return
+            }
+            $avail = Test-CommandAvailability -Cmd $cmd -Context $liveCtx
+            if (-not $avail.Allowed) {
+                $sug = if ($avail.Suggestion) { " $($avail.Suggestion)" } else { "" }
+                & $showErrorBanner "$($cmd.name): $($avail.Reason)$sug"
+                return
+            }
+            if ([bool](Get-PropVal $cmd "requiresInput" $false)) {
+                $script:pendingInputCmd = $cmd
+                $inputTitleText.Text = [string]$cmd.name
+                $inputPromptText.Text = [string](Get-PropVal $cmd "inputPrompt" "Enter value:")
+                $defaultVal = if ($liveCtx -and $liveCtx.layerName) { [string]$liveCtx.layerName } else { "" }
+                $inputPromptBox.Text = $defaultVal
+                $inputOverlay.Visibility = "Visible"
+                $inputPromptBox.Focus()
+                $inputPromptBox.SelectAll()
+                return
+            }
+            if ([bool](Get-PropVal $cmd "destructive" $false) -and $script:confirmDestructiveActions) {
+                $script:pendingConfirmCmd = $cmd
+                $confirmTitleText.Text = "Confirm: $($cmd.name)"
+                $tip = [string](Get-PropVal $cmd "nonDestructiveTip" "This action modifies your document and cannot be undone once flattened or committed.")
+                $confirmBodyText.Text = $tip
+                $confirmOverlay.Visibility = "Visible"
+                return
+            }
+            & $dispatchCommand $cmd $null $false
         }
     }
 
@@ -1357,21 +1663,133 @@ function Show-ZauFloatingPalette {
         $q = $searchBox.Text.Trim()
         $searchPlaceholder.Visibility = if ([string]::IsNullOrEmpty($searchBox.Text)) { "Visible" } else { "Collapsed" }
         $btnClearSearch.Visibility    = if ([string]::IsNullOrEmpty($searchBox.Text)) { "Collapsed" } else { "Visible" }
+        & $hideErrorBanner
 
-        $scored = @()
-        foreach ($cmd in $allCommands) {
-            if ($script:navFilter -eq "favorites" -and -not $favSet.ContainsKey($cmd.id)) { continue }
-            if ($script:navFilter -eq "recent" -and -not $recSet.ContainsKey($cmd.id)) { continue }
-            if ($script:categoryFilter -ne "all" -and ([string]$cmd.category).ToLowerInvariant() -ne $script:categoryFilter) { continue }
-
-            $sc = Get-MatchScore -Cmd $cmd -RawQuery $q -FavSet $favSet -RecSet $recSet
-            if ($sc -gt 0) {
-                $scored += [PSCustomObject]@{ Score = $sc; Cmd = $cmd }
+        # Quiet Trigger v3: Delegate @layer, #document, and typed commands to the single authoritative bridge /parse & /targets endpoints
+        $v3Handled = $false
+        $v3Results = @()
+        $script:explicitTargetChosen = $false
+        if ($q.StartsWith("@") -or $q.StartsWith("#") -or ($q -match '\s[\d\u06F0-\u06F9\u0660-\u0669"\-\.]')) {
+            if ($script:bridgeProtocolVersion -lt 3) {
+                $v3Handled = $true
+                & $showErrorBanner "Incompatible bridge/plugin version (protocol v$($script:bridgeProtocolVersion)). Upgrade both plugin and companion to v3.0.0 for targeted/typed commands."
+            } else {
+                try {
+                    $parseResp = Invoke-ZauBridge -Method POST -Path "/parse" -Body @{ query = $q }
+                    $parsed = if ($parseResp -and $parseResp.ok -eq $true) { $parseResp.parsed } else { $null }
+                    if ($parsed -and $parsed.kind -ne "plain_search") {
+                        $v3Handled = $true
+                        if ($parsed.kind -eq "invalid_input" -or $parsed.kind -eq "incomplete") {
+                            $errObj = $parsed.error
+                            $msg = if ($errObj -and $errObj.messageEn) { [string]$errObj.messageEn } else { "Invalid typed command input." }
+                            & $showErrorBanner $msg
+                        } elseif ($parsed.kind -eq "document_search") {
+                            $qEnc = [System.Uri]::EscapeDataString([string](Get-PropVal $parsed.target "normalized" ""))
+                            $tResp = Invoke-ZauBridge -Method GET -Path "/targets?kind=document&q=$qEnc"
+                            foreach ($d in @(Get-PropVal $tResp "documents" @())) {
+                                $v3Results += [PSCustomObject]@{
+                                    id = "doc.switch.$($d.id)"
+                                    name = [string]$d.name
+                                    category = "Document"
+                                    subcategory = "SWITCH"
+                                    description = "$($d.width)x$($d.height)px · Enter to switch document"
+                                    _v3Kind = "document"
+                                    _target = @{ documentId = [int]$d.id }
+                                }
+                            }
+                        } elseif ($parsed.kind -eq "layer_search") {
+                            $qEnc = [System.Uri]::EscapeDataString([string](Get-PropVal $parsed.target "normalized" ""))
+                            $tResp = Invoke-ZauBridge -Method GET -Path "/targets?kind=layer&q=$qEnc"
+                            foreach ($l in @(Get-PropVal $tResp "layers" @())) {
+                                $v3Results += [PSCustomObject]@{
+                                    id = "layer.select.$($l.id)"
+                                    name = [string]$l.name
+                                    category = "Layers"
+                                    subcategory = [string]$l.kind
+                                    description = "$($l.documentName) · $($l.pathDisplay)"
+                                    _v3Kind = "layer"
+                                    _target = @{ documentId = [int]$l.documentId; layerId = [int]$l.id }
+                                }
+                            }
+                        } elseif ($parsed.kind -eq "valid_intent") {
+                            $specId = [string]$parsed.commandSpec.id
+                            $baseCmd = $allCommands | Where-Object { $_.id -eq $specId } | Select-Object -First 1
+                            if ($null -ne $baseCmd) {
+                                $argVal = $parsed.arg.value
+                                $argUnit = Get-PropVal $parsed.arg "unit" ""
+                                $typedArgs = @{ value = $argVal; unit = $argUnit }
+                                if ($parsed.target -and $parsed.target.prefix -eq "@") {
+                                    $qEnc = [System.Uri]::EscapeDataString([string](Get-PropVal $parsed.target "normalized" ""))
+                                    $tResp = Invoke-ZauBridge -Method GET -Path "/targets?kind=layer&q=$qEnc"
+                                    $matchedLayers = @(Get-PropVal $tResp "layers" @())
+                                    $isAmbiguous = ($matchedLayers.Count -gt 1)
+                                    if ($isAmbiguous) {
+                                        & $showErrorBanner "$($matchedLayers.Count) matching layers found. Use Up/Down to choose the exact group path."
+                                    }
+                                    foreach ($l in $matchedLayers) {
+                                        $v3Results += [PSCustomObject]@{
+                                            id = "$specId@$($l.id)"
+                                            name = "$($baseCmd.name) -> $argVal$argUnit"
+                                            category = [string]$baseCmd.category
+                                            subcategory = "TARGET"
+                                            description = "$($l.documentName) · $($l.pathDisplay)"
+                                            _v3Kind = "typed_intent"
+                                            _ambiguous = $isAmbiguous
+                                            _baseCmd = $baseCmd
+                                            _typedArgs = $typedArgs
+                                            _target = @{ documentId = [int]$l.documentId; layerId = [int]$l.id; expectedName = [string]$l.name; expectedPath = [string]$l.pathDisplay }
+                                        }
+                                    }
+                                } else {
+                                    $v3Results += [PSCustomObject]@{
+                                        id = $specId
+                                        name = "$($baseCmd.name) -> $argVal$argUnit"
+                                        category = [string]$baseCmd.category
+                                        subcategory = "TYPED"
+                                        description = "Apply to active target (1 Undo step)"
+                                        _v3Kind = "typed_intent"
+                                        _ambiguous = $false
+                                        _baseCmd = $baseCmd
+                                        _typedArgs = $typedArgs
+                                        _target = $null
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch {
+                    # Do NOT fall back to active-layer execution for @ / # targeted queries when bridge fails
+                    if ($q.StartsWith("@") -or $q.StartsWith("#")) {
+                        $v3Handled = $true
+                        & $showErrorBanner "Bridge unavailable for targeted query: $($_.Exception.Message)"
+                    } else {
+                        $v3Handled = $false
+                    }
+                }
             }
         }
-        $script:filtered = @(
-            $scored | Sort-Object -Property @{ Expression = "Score"; Descending = $true } | Select-Object -First 30 | ForEach-Object { $_.Cmd }
-        )
+
+        if ($v3Handled) {
+            $script:filtered = @($v3Results)
+        } else {
+            $scored = @()
+            foreach ($cmd in $allCommands) {
+                $catLow = ([string]$cmd.category).ToLowerInvariant()
+                if ($disabledCatSet.ContainsKey($catLow)) { continue }
+                if ($script:navFilter -eq "favorites" -and -not $favSet.ContainsKey($cmd.id)) { continue }
+                if ($script:navFilter -eq "recent" -and -not $recSet.ContainsKey($cmd.id)) { continue }
+                if ($script:categoryFilter -ne "all" -and $catLow -ne $script:categoryFilter) { continue }
+
+                $sc = Get-MatchScore -Cmd $cmd -RawQuery $q -FavSet $favSet -RecSet $recSet
+                if ($sc -gt 0) {
+                    $scored += [PSCustomObject]@{ Score = $sc; Cmd = $cmd }
+                }
+            }
+            # UX-001: Remove 30-item browse truncation so all matching commands remain accessible
+            $script:filtered = @(
+                $scored | Sort-Object -Property @{ Expression = "Score"; Descending = $true } | ForEach-Object { $_.Cmd }
+            )
+        }
 
         $resultsPanel.Children.Clear()
         $script:rowBorders.Clear()
@@ -1413,12 +1831,14 @@ function Show-ZauFloatingPalette {
         for ($i = 0; $i -lt $script:filtered.Count; $i++) {
             $cmd = $script:filtered[$i]
             $rowIdx = $i
+            $cmdAvail = Test-CommandAvailability -Cmd $cmd -Context $liveCtx
 
             $ring = New-Object System.Windows.Controls.Border
             $ring.CornerRadius = New-Object System.Windows.CornerRadius($rowRad)
             $ring.Padding = New-Object System.Windows.Thickness(1.4)
             $ring.Margin = New-Object System.Windows.Thickness(0, 0, 0, $rowGap)
             $ring.Cursor = [System.Windows.Input.Cursors]::Hand
+            $ring.Opacity = if ($cmdAvail.Allowed) { 1.0 } else { 0.52 }
 
             $inner = New-Object System.Windows.Controls.Border
             $inner.CornerRadius = New-Object System.Windows.CornerRadius([Math]::Max(8, $rowRad - 1.2))
@@ -1475,10 +1895,15 @@ function Show-ZauFloatingPalette {
             $metaTb = New-Object System.Windows.Controls.TextBlock
             $crumb = Get-CategoryBreadcrumb $cmd
             $descTxt = [string](Get-PropVal $cmd "description" "")
-            $metaTb.Text = if ($descTxt) { "$crumb   ·   $descTxt" } else { $crumb }
+            if (-not $cmdAvail.Allowed) {
+                $metaTb.Text = "Unavailable: $($cmdAvail.Reason)"
+                $metaTb.Foreground = New-SolidBrush "#FF8A8A" 0.95
+            } else {
+                $metaTb.Text = if ($descTxt) { "$crumb   ·   $descTxt" } else { $crumb }
+                $metaTb.Foreground = New-SolidBrush $mutedHex 0.88
+            }
             $metaTb.FontFamily = New-Object System.Windows.Media.FontFamily("Segoe UI")
             $metaTb.FontSize = 11.5
-            $metaTb.Foreground = New-SolidBrush $mutedHex 0.88
             $metaTb.Margin = New-Object System.Windows.Thickness(0, 2, 0, 0)
             $metaTb.TextTrimming = "CharacterEllipsis"
             [void]$centerStack.Children.Add($metaTb)
@@ -1548,16 +1973,13 @@ function Show-ZauFloatingPalette {
             $ring.Child = $inner
             $ring.Tag = $rowIdx
 
+            # UX-001: Single-click execution parity with UXP panel
             $ring.Add_MouseLeftButtonDown({
                 param($sender, $ev)
                 $idxClicked = [int]$sender.Tag
-                if ($ev.ClickCount -ge 2) {
-                    $script:selectedIndex = $idxClicked
-                    & $executeSelected
-                } else {
-                    $script:selectedIndex = $idxClicked
-                    & $updateSelectionVisuals
-                }
+                $script:selectedIndex = $idxClicked
+                & $updateSelectionVisuals
+                & $executeSelected
             })
             $ring.Add_MouseEnter({
                 param($sender, $ev)
@@ -2063,12 +2485,39 @@ function Show-ZauFloatingPalette {
         param($s, $e)
         if ($e.Key -eq "Escape") {
             $e.Handled = $true
-            if ($script:studioOpen) {
+            if ($null -ne $script:pendingConfirmCmd) {
+                & $closeConfirmModal
+            } elseif ($null -ne $script:pendingInputCmd) {
+                & $closeInputModal
+            } elseif ($script:studioOpen) {
                 $script:activeTheme = Clone-Theme $script:committedTheme
                 & $setStudioOpen $false
             } else {
                 $win.Close()
                 [void][ZauWin32]::SetForegroundWindow($psHwnd)
+            }
+            return
+        }
+        if ($null -ne $script:pendingConfirmCmd) {
+            if ($e.Key -eq "Return") {
+                $e.Handled = $true
+                $targetCmd = $script:pendingConfirmCmd
+                & $closeConfirmModal
+                & $dispatchCommand $targetCmd $null $true
+            }
+            return
+        }
+        if ($null -ne $script:pendingInputCmd) {
+            if ($e.Key -eq "Return") {
+                $e.Handled = $true
+                $targetCmd = $script:pendingInputCmd
+                $val = $inputPromptBox.Text.Trim()
+                if ([string]::IsNullOrWhiteSpace($val)) {
+                    & $showErrorBanner "Please enter a non-empty value."
+                    return
+                }
+                & $closeInputModal
+                & $dispatchCommand $targetCmd $val $true
             }
             return
         }
@@ -2078,16 +2527,19 @@ function Show-ZauFloatingPalette {
             $e.Handled = $true
             if ($script:filtered.Count -gt 0) {
                 $script:selectedIndex = ($script:selectedIndex + 1) % $script:filtered.Count
+                $script:explicitTargetChosen = $true
                 & $updateSelectionVisuals
             }
         } elseif ($e.Key -eq "Up") {
             $e.Handled = $true
             if ($script:filtered.Count -gt 0) {
                 $script:selectedIndex = ($script:selectedIndex - 1 + $script:filtered.Count) % $script:filtered.Count
+                $script:explicitTargetChosen = $true
                 & $updateSelectionVisuals
             }
         } elseif ($e.Key -eq "Return") {
             $e.Handled = $true
+            if ($e.IsRepeat) { return }
             & $executeSelected
         }
     })
@@ -2105,6 +2557,46 @@ function Show-ZauFloatingPalette {
     $win.Add_Loaded({
         if (-not $script:studioOpen) { $searchBox.Focus() }
     })
+
+    # Optional monotonic timing probe (excludes screenshot capture & teardown)
+    if (-not [string]::IsNullOrWhiteSpace($TimingOut)) {
+        $win.Add_ContentRendered({
+            $tRendered = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            $null = $win.Activate()
+            $null = $searchBox.Focus()
+            [void][System.Windows.Input.Keyboard]::Focus($searchBox)
+            $tFocused = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            $isFocused = [bool]$searchBox.IsKeyboardFocused
+            # Verify actual text acceptance in the WPF TextBox
+            $charAccepted = $false
+            try {
+                $prevText = $searchBox.Text
+                $searchBox.Text = $prevText + "a"
+                $charAccepted = ($searchBox.Text -eq ($prevText + "a"))
+                $searchBox.Text = $prevText
+            } catch {}
+            $tFirstChar = [System.Diagnostics.Stopwatch]::GetTimestamp()
+            $proc = [System.Diagnostics.Process]::GetCurrentProcess()
+            $timingPayload = [ordered]@{
+                path = "powershell-once"
+                hotkeyToScriptStartMs = Get-ElapsedFromStartMs $script:_tScriptStart
+                wpfAssembliesMs = [Math]::Round((($script:_tAfterWpfAsm - $script:_tBeforeWpfAsm) * 1000.0) / $script:_tFreq, 2)
+                addTypeCscMs = [Math]::Round((($script:_tAfterAddType - $script:_tAfterWpfAsm) * 1000.0) / $script:_tFreq, 2)
+                windowVisibleMs = Get-ElapsedFromStartMs $tRendered
+                inputReadyMs = Get-ElapsedFromStartMs $tFocused
+                firstCharAcceptedMs = Get-ElapsedFromStartMs $tFirstChar
+                isKeyboardFocused = $isFocused
+                charAccepted = $charAccepted
+                resultCount = $script:filtered.Count
+                workingSetMB = [Math]::Round($proc.WorkingSet64 / 1MB, 2)
+                privateBytesMB = [Math]::Round($proc.PrivateMemorySize64 / 1MB, 2)
+            }
+            $outDir = Split-Path -Parent $TimingOut
+            if ($outDir -and -not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir -Force | Out-Null }
+            [System.IO.File]::WriteAllText($TimingOut, ($timingPayload | ConvertTo-Json -Depth 3), (New-Object System.Text.UTF8Encoding($false)))
+            $win.Close()
+        })
+    }
 
     # Optional automated high-DPI screenshot capture for visual QA
     if (-not [string]::IsNullOrWhiteSpace($CaptureOut)) {

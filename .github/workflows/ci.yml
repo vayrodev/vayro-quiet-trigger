@@ -44,7 +44,8 @@ jobs:
       - name: Validate Photoshop UXP CCX build (non-destructive output dir)
         run: |
           node scripts/build/build-ccx.js --out-dir build-verify
-          test -f "build-verify/VAYRO-Quiet-Trigger-Photoshop-2.1.0.ccx"
+          VER=$(node -p "require('./package.json').version")
+          test -f "build-verify/VAYRO-Quiet-Trigger-Photoshop-${VER}.ccx"
 
   secret-scan:
     name: Gitleaks Full History Secret Scan

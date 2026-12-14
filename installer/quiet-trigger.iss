@@ -8,7 +8,7 @@
 ; Bundles:
 ;   - Official Adobe Photoshop UXP package (VAYRO-Quiet-Trigger-Photoshop-<ver>.ccx)
 ;   - Silent Native Windows Background Helper & System Tray (QuietTriggerHelper.exe)
-;   - Local Loopback Bridge Server (companion\bridge\bridge-server.js + themeSystem.js)
+;   - Local Loopback Bridge Server (companion\bridge\bridge-server.js + themeSystem.js + v3 parser/schema)
 ;   - Bundled Portable Node.js Runtime (runtime\node.exe — zero global Node needed)
 ;   - Floating WPF Command Palette & VAYRO Theme Studio (quiet-trigger-palette.ps1)
 ;   - Per-user automatic startup (HKCU Run, no UAC admin prompt required)
@@ -16,7 +16,7 @@
 ; ============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.1.0"
+  #define MyAppVersion "3.0.0"
 #endif
 #ifndef CcxDir
   #define CcxDir "..\dist"
@@ -63,13 +63,17 @@ Name: "autostart"; Description: "Start Quiet Trigger automatically when signing 
 Name: "installplugin"; Description: "Install or upgrade the Quiet Trigger plugin in Adobe Photoshop (official Adobe installer)"; GroupDescription: "Adobe Photoshop Integration:"
 
 [Files]
-; Native silent Windows background helper & system tray
+; Native silent Windows background helper, resident C# WPF palette & system tray
 Source: "build\QuietTriggerHelper.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\QuietTriggerResident.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Bundled portable Node.js runtime (eliminates any global Node.js requirement)
 Source: "stage\runtime\node.exe"; DestDir: "{app}\runtime"; Flags: ignoreversion
-; Local loopback bridge server & shared Aurora theme schema
+; Local loopback bridge server & shared v3 schema/parser/theme modules
 Source: "..\companion\bridge\bridge-server.js"; DestDir: "{app}\bridge"; Flags: ignoreversion
 Source: "..\photoshop-plugin\src\theme\themeSystem.js"; DestDir: "{app}\src\theme"; Flags: ignoreversion
+Source: "..\photoshop-plugin\src\search\queryParser.js"; DestDir: "{app}\src\search"; Flags: ignoreversion
+Source: "..\photoshop-plugin\src\search\persianAliases.js"; DestDir: "{app}\src\search"; Flags: ignoreversion
+Source: "..\photoshop-plugin\src\commands\typedCommandSchema.js"; DestDir: "{app}\src\commands"; Flags: ignoreversion
 ; Floating WPF command palette & VAYRO Theme Studio
 Source: "..\companion\windows-helper\quiet-trigger-palette.ps1"; DestDir: "{app}\palette"; Flags: ignoreversion
 ; Official Adobe Photoshop UXP CCX package
@@ -81,6 +85,7 @@ Source: "scripts\uninstall-uxp-plugin.ps1"; DestDir: "{app}\scripts"; Flags: ign
 ; Third-party notices & docs
 Source: "THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\THEME_STUDIO.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\docs\V3_USER_GUIDE_AND_DEMO.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Quiet Trigger"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--open"; IconFilename: "{app}\assets\brand\quiet-trigger\quiet-trigger.ico"; Comment: "Open Quiet Trigger by VAYRO"

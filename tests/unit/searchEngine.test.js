@@ -83,3 +83,45 @@ test('Disabled categories are excluded from results', () => {
   const res = engine.search('blur', { disabledCategories: ['Filters'] });
   assert.ok(res.every((r) => r.command.category !== 'Filters'));
 });
+
+test('Phase 07: Context-boosted ranking surfaces relevant commands without hiding others', () => {
+  const engine = new SearchEngine(createDefaultRegistry().getAll());
+
+  // 1. Layer Mask context boosts Apply Layer Mask above unmasked ranking without hiding Create Layer Mask
+  const noMaskRes = engine.search('mask', { context: { hasDocument: true, hasActiveLayer: true, hasLayerMask: false } });
+  const withMaskRes = engine.search('mask', { context: { hasDocument: true, hasActiveLayer: true, hasLayerMask: true } });
+  const scoreNoMask = noMaskRes.find((r) => r.command.id === 'layer.applyMask').score;
+  const scoreWithMask = withMaskRes.find((r) => r.command.id === 'layer.applyMask').score;
+  assert.ok(scoreWithMask > scoreNoMask, 'Active layer mask must boost layer.applyMask score');
+  assert.ok(withMaskRes.some((r) => r.command.id === 'layer.createMask'), 'Context boost must not hide other commands');
+
+  // 2. Group layer context boosts Ungroup Layers
+  const groupRes = engine.search('group', { context: { hasDocument: true, hasActiveLayer: true, isGroupLayer: true } });
+  const nonGroupRes = engine.search('group', { context: { hasDocument: true, hasActiveLayer: true, isGroupLayer: false } });
+  const ungroupBoosted = groupRes.find((r) => r.command.id === 'layer.ungroup').score;
+  const ungroupNormal = nonGroupRes.find((r) => r.command.id === 'layer.ungroup').score;
+  assert.ok(ungroupBoosted > ungroupNormal, 'Active group layer must boost layer.ungroup');
+
+  // 3. Active selection boosts Crop Canvas to Selection
+  const selRes = engine.search('crop', { context: { hasDocument: true, hasActiveLayer: true, hasSelection: true } });
+  const noSelRes = engine.search('crop', { context: { hasDocument: true, hasActiveLayer: true, hasSelection: false } });
+  const cropSelBoost = selRes.find((r) => r.command.id === 'doc.cropToSelection').score;
+  const cropNoSel = noSelRes.find((r) => r.command.id === 'doc.cropToSelection').score;
+  assert.ok(cropSelBoost > cropNoSel, 'Active selection must boost doc.cropToSelection');
+
+  // 4. Text / Smart Object context boosts Rasterize Layer
+  const txtRes = engine.search('layer', { context: { hasDocument: true, hasActiveLayer: true, isTextLayer: true } });
+  const pxRes = engine.search('layer', { context: { hasDocument: true, hasActiveLayer: true, isPixelLayer: true } });
+  const rastTxt = txtRes.find((r) => r.command.id === 'layer.rasterize').score;
+  const rastPx = pxRes.find((r) => r.command.id === 'layer.rasterize').score;
+  assert.ok(rastTxt > rastPx, 'Text layer context must boost layer.rasterize');
+});
+
+test('Phase 07: Acronym query intelligence matches initialisms like "gb" and "fch"', () => {
+  const engine = new SearchEngine(createDefaultRegistry().getAll());
+  const gb = engine.search('gb');
+  assert.equal(gb[0].command.id, 'filter.gaussianBlur');
+
+  const fch = engine.search('fch');
+  assert.equal(fch[0].command.id, 'doc.flipHorizontal');
+});
