@@ -2,9 +2,9 @@
 
 All notable changes to **Quiet Trigger by VAYRO** (formerly *ZAU Console*) are documented in this file.
 
-## [3.0.0-rc.7] — 2026-12-15 (Source Preview Prerelease)
+## [3.0.0-rc.7] — 2026-12-15 (Public Preview Prerelease)
 
-> **Source Preview**: No compiled binaries or installers are attached to this prerelease. Live Adobe Photoshop UXP host verification, real Undo, live Persian OS/IME typing, and isolated VM installer testing remain pending.
+> **Public Preview**: Distributed as a GitHub Prerelease with downloadable unsigned binaries (`VAYRO-Quiet-Trigger-Setup-3.0.0-x64.exe`, `VAYRO-Quiet-Trigger-Photoshop-3.0.0.ccx`, and `checksums.txt`). Stable [v2.1.0](https://github.com/vayrodev/vayro-quiet-trigger/releases/tag/v2.1.0) remains the latest stable release. Live Adobe Photoshop UXP host validation, real Undo, live Persian OS/IME typing, full 90-minute soak completion, isolated VM installer lifecycle testing, Photoshop 24.x compatibility, and Authenticode code signing remain incomplete.
 
 ### Highlights
 - **Typed Command Parser & Bilingual Persian/English Input**: Added strict typed command parsing (`opacity`, `fill`, `blur`, `feather`, `rename`), `@layer` and `#doc` targeting, Persian/Arabic digit normalization, quoted target names, and explicit rejection of out-of-range or malformed parameters before dispatch.

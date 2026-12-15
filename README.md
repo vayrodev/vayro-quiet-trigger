@@ -1,12 +1,39 @@
 # Quiet Trigger by VAYRO
 
+[![CI & Security Validation](https://github.com/vayrodev/vayro-quiet-trigger/actions/workflows/ci.yml/badge.svg)](https://github.com/vayrodev/vayro-quiet-trigger/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Stable Release](https://img.shields.io/badge/Stable-v2.1.0-brightgreen.svg)](https://github.com/vayrodev/vayro-quiet-trigger/releases/tag/v2.1.0)
+[![Public Preview](https://img.shields.io/badge/Preview-v3.0.0--rc.7-orange.svg)](https://github.com/vayrodev/vayro-quiet-trigger/releases/tag/v3.0.0-rc.7)
+[![Official Website](https://img.shields.io/badge/Website-vayrodev.github.io-6366f1.svg)](https://vayrodev.github.io/vayro-quiet-trigger/)
+
 **A keyboard-first command palette for Adobe Photoshop with Persian and English commands, layer targeting, and a Windows companion.**
 
-[نسخه فارسی (Persian README)](docs/README.fa.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License (Apache-2.0)](LICENSE)
+[Official Website](https://vayrodev.github.io/vayro-quiet-trigger/) · [نسخه فارسی (Persian README)](docs/README.fa.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License (Apache-2.0)](LICENSE)
 
-> **RC7 Source Preview Notice**
+> **Public Preview Notice (`v3.0.0-rc.7`)**
 >
-> RC7 is a source preview for developers. The Windows palette and automated checks have been exercised in isolation. Photoshop 26.8.1 was detected, but the development plugin failed to load in the tested session. End-to-end editing, Undo, live Persian keyboard input and the Windows installer lifecycle still require verification. No installer is attached to this release.
+> `v3.0.0-rc.7` is a **public preview prerelease**. Automated unit/integration tests (`86/86`), isolated Settings Quick Guide DOM checks (`8/8`), and isolated Resident WPF handler checks (`7/7`) pass, and GitHub Actions CI + Gitleaks are green. However, **live Adobe Photoshop host execution, real Undo, live Persian OS/IME typing, full 90-minute soak completion, isolated VM installer lifecycle testing, Photoshop 24.x compatibility, and Authenticode code signing remain incomplete**. For daily production work, use the stable [v2.1.0](https://github.com/vayrodev/vayro-quiet-trigger/releases/tag/v2.1.0) release.
+
+---
+
+## Downloads & Installation
+
+| Channel | Package | Direct Download | SHA-256 |
+| :--- | :--- | :--- | :--- |
+| **Stable (Recommended)** | Windows Installer (`v2.1.0`) | [VAYRO-Quiet-Trigger-Setup-2.1.0-x64.exe](https://github.com/vayrodev/vayro-quiet-trigger/releases/download/v2.1.0/VAYRO-Quiet-Trigger-Setup-2.1.0-x64.exe) | `13482bc15f36611461b6d7f136c50d6673bc8752f42470f77b41b0931c51b555` |
+| **Stable (Recommended)** | Photoshop UXP Plugin (`v2.1.0`) | [VAYRO-Quiet-Trigger-Photoshop-2.1.0.ccx](https://github.com/vayrodev/vayro-quiet-trigger/releases/download/v2.1.0/VAYRO-Quiet-Trigger-Photoshop-2.1.0.ccx) | `1dc64e38df5ada60cdf0b142e0c3f8cd9a4f56ed53845367b6251ef49043b60b` |
+| **Public Preview** | Windows Installer (`v3.0.0-rc.7`) | [VAYRO-Quiet-Trigger-Setup-3.0.0-x64.exe](https://github.com/vayrodev/vayro-quiet-trigger/releases/download/v3.0.0-rc.7/VAYRO-Quiet-Trigger-Setup-3.0.0-x64.exe) | `06d378fe595904bbe4c4a420f7cff85b0c1eb5acacabf51069d39bea8fdb4977` |
+| **Public Preview** | Photoshop UXP Plugin (`v3.0.0-rc.7`) | [VAYRO-Quiet-Trigger-Photoshop-3.0.0.ccx](https://github.com/vayrodev/vayro-quiet-trigger/releases/download/v3.0.0-rc.7/VAYRO-Quiet-Trigger-Photoshop-3.0.0.ccx) | `a2db452a1a7eae60096064bf570c1621e01a1e48e83493001bebfe835d7c5da5` |
+| **Public Preview** | Checksums (`v3.0.0-rc.7`) | [checksums.txt](https://github.com/vayrodev/vayro-quiet-trigger/releases/download/v3.0.0-rc.7/checksums.txt) | — |
+
+### Installation Steps
+1. **Verify SHA-256 before running** (Windows PowerShell):
+   ```powershell
+   Get-FileHash .\VAYRO-Quiet-Trigger-Setup-3.0.0-x64.exe -Algorithm SHA256
+   ```
+2. **Complete Windows Setup (`.exe`)**: Installs the Photoshop UXP plugin via Adobe UPIA, the resident C# WPF floating palette (`Ctrl+Alt+Space`), the silent Windows tray helper, and a bundled portable Node.js runtime (per-user install, no global Node.js or AutoHotkey required).
+3. **Photoshop-Only Package (`.ccx`)**: Double-click or install via Adobe Creative Cloud Desktop / Adobe UPIA to install only the docked UXP panel inside Photoshop (`Plugins -> Quiet Trigger -> Quiet Trigger`, without the floating Windows hotkey companion).
+4. **Unsigned Binary Disclosure**: Neither `v2.1.0` nor `v3.0.0-rc.7` is signed with a commercial Authenticode certificate. Windows SmartScreen may display an "Unknown publisher" warning; always verify the SHA-256 hash against `checksums.txt`.
 
 ---
 
@@ -20,25 +47,13 @@ Brand
   └─ Footer / Logo   (64% opacity)
 ```
 
-Typing:
-
-```text
-@logo opacity 35
-```
-
-lists both matching paths (`Brand / Header / Logo` and `Brand / Footer / Logo`) and blocks ambiguous execution until you explicitly select **Brand / Footer / Logo** (or press `Tab` to pin the target) before pressing `Enter`. This is the intended single-step workflow; real Photoshop Undo validation is still pending live host verification.
-
-For layers actually named **لوگو** in Persian, the equivalent typed query is:
-
-```text
-@لوگو شفافیت ۳۵
-```
+Typing `@logo opacity 35` lists both matching paths (`Brand / Header / Logo` and `Brand / Footer / Logo`) and blocks ambiguous execution until you explicitly select **Brand / Footer / Logo** (or press `Tab` to pin the target) before pressing `Enter`. For layers actually named **لوگو** in Persian, use `@لوگو شفافیت ۳۵`. *(Intended single-step workflow; real Photoshop host Undo validation remains pending.)*
 
 ---
 
 ## Offscreen WPF Previews (Synthetic Data)
 
-*The images below are offscreen renders of the unchanged RC7 Resident C# WPF palette using synthetic data — they are not live screenshots from Adobe Photoshop.*
+*The images below are offscreen renders of the RC7 Resident C# WPF palette using synthetic data — they are not live screenshots from Adobe Photoshop.*
 
 | Default Dark Palette (WPF Offscreen Preview) | Duplicate Layer Path Selection (WPF Offscreen Preview) |
 | :---: | :---: |
@@ -50,7 +65,7 @@ For layers actually named **لوگو** in Persian, the equivalent typed query is
 
 | Input / Shortcut | Behavior |
 | :--- | :--- |
-| `opacity 35` / `op 35%` / `شفافیت ۳۵٪` | Set layer opacity (`0–100%`; supports English, Persian, and Arabic digits) |
+| `opacity 35` / `op 35%` / `شفافیت ۳۵٪` | Set layer opacity (`0–100%`; English, Persian, and Arabic digits) |
 | `fill 70` / `فیل ۷۰` | Set layer fill opacity (`0–100%`) |
 | `blur 2.5` / `gb 2.5px` / `تاری ۲٫۵` / `بلور ٢٫٥` | Gaussian Blur (`0.1–250 px`) |
 | `feather 5` | Feather active selection (`0.2–250 px`; active selection only, rejects `@layer`) |
@@ -60,36 +75,9 @@ For layers actually named **لوگو** in Persian, the equivalent typed query is
 | `Ctrl + Shift + R` | Optional Repeat Last Successful Command shortcut (disabled by default; also supports `Ctrl+Alt+R`) |
 | `↑` / `↓`, `Enter`, `Esc`, `Tab` | Navigate results, execute, dismiss/clear, or pin target |
 
-Invalid or out-of-range inputs (`opacity 120`, `opacity -1`, `blur 0`, `blur 2..5`, `fill 20px`, `@"Main Logo`, `@logo feather 5`, `شفافیت ۱۰۱`) are rejected before command dispatch.
-
----
-
-## Project Layout
-
-```text
-photoshop-plugin/        Adobe Photoshop UXP plugin (manifest v5, UI, search, parser, executor, dev-tests)
-companion/
-  bridge/                Local loopback Node.js WebSocket/HTTP bridge (127.0.0.1 only)
-  tray/                  Native Windows C# tray helper (QuietTriggerHelper.cs) & Resident WPF palette (ResidentPalette.cs)
-  windows-helper/        Reversible PowerShell WPF fallback palette (quiet-trigger-palette.ps1)
-installer/               Inno Setup 6 script (quiet-trigger.iss) & UXP install/uninstall helper scripts
-scripts/                 Clean build (build-ccx.js, build-resident.ps1, build-helper.ps1) & security scan scripts
-tests/                   Automated unit & integration tests + synthetic fixtures
-docs/                    English & Persian documentation, Theme Studio guide, user guide
-assets/                  VAYRO & Quiet Trigger redistributable icons and brand artwork
-```
-
 ---
 
 ## Local Build & Test Commands
-
-### Prerequisites
-- **Node.js 22+** (for running tests, packaging `.ccx`, and running the local bridge)
-- **Windows 10/11 x64 + .NET Framework 4.x (`csc.exe`)** (only needed to compile `QuietTriggerHelper.exe` and `QuietTriggerResident.exe`)
-- **Inno Setup 6** (optional; only needed to compile a local Windows installer)
-- **Adobe Photoshop 24.0+ / UXP Developer Tool** (for local UXP plugin loading)
-
-### Run Tests & Build Locally
 
 ```bash
 # Run the automated Node unit & integration suite (86 tests)
@@ -97,35 +85,23 @@ npm test
 
 # Package the production Photoshop UXP .ccx into build-verify/ (excludes src/dev-tests/)
 node scripts/build/build-ccx.js --out-dir build-verify
-
-# Package the development DEVTEST .ccx (includes src/dev-tests/)
-node scripts/build/build-ccx.js --out-dir build-verify --dev-test
 ```
 
-On Windows PowerShell (optional native companion compilation):
-
+On Windows PowerShell (requires .NET Framework 4.x `csc.exe`):
 ```powershell
-# Build Resident C# WPF palette and Windows Tray Helper locally
 powershell -ExecutionPolicy Bypass -File scripts\build\build-resident.ps1
 powershell -ExecutionPolicy Bypass -File scripts\build\build-helper.ps1
 ```
 
 ---
 
-## Current Verification Status & Known Limitations
+## Known Limitations
 
-- **Automated Node Suite**: `86/86` passing in isolation (`82` baseline + `4` RC6 safety/profile tests covering 28 synthetic fixture rows), plus dynamic boundary verification confirming zero downstream dispatches on `R01–R08`.
-- **Settings Quick Guide Handler**: `8/8` passing in an isolated DOM/handler fixture (verifying close, `Enter`/`Space` keyboard activation, repeat activation, reload persistence, and storage-failure rollback). Not yet verified inside a live Photoshop UXP panel.
-- **Resident WPF UI Handlers**: `7/7` passing in isolated WPF event-handler tests.
-- **Windows Resident Soak (Component-Only)**: A 90-minute soak (`30m active + 60m idle`) of the unchanged RC5 `QuietTriggerResident.exe` and isolated bridge is currently in progress (active 30-minute window completed; idle window in progress; single stable PID). This trace applies only to those Windows components and does not certify UXP or the installer.
-- **Pending Verification (Not Yet Completed)**:
-  - Live Adobe Photoshop UXP host execution (`QT-RUN` report, real two-Logo single-step Undo).
-  - Live Windows Persian OS/IME typing inside the running palette and UXP panel.
-  - Clean isolated VM verification of Windows installer install, upgrade, and uninstall lifecycle.
-  - Adobe Photoshop `24.x` compatibility testing.
-  - Windows Authenticode code signing (no signing certificate is provisioned for this preview).
-
-For the previous stable binary release, see [v2.1.0](https://github.com/vayrodev/vayro-quiet-trigger/releases/tag/v2.1.0).
+- **Live Photoshop Host & Undo**: Live execution of `v3.0.0-rc.7` inside Adobe Photoshop `26.8.1` (`QT-RUN` report, real single-step Undo) and `Photoshop 24.x` compatibility are not yet verified.
+- **Live Persian OS/IME Typing**: Automated parser/Unicode checks pass, but live Windows Persian IME composition inside the running host has not been verified.
+- **Installer Lifecycle & Payload Extraction**: Compiled cleanly with Inno Setup `6.7.3` from a verified 19-file staging boundary, but clean VM install/upgrade/uninstall and extracted payload verification remain pending.
+- **Long-Run Soak**: The 90-minute component soak (`QuietTriggerResident.exe` + isolated bridge) reached 72.8 minutes before a host restart and has not been re-run to 90 minutes.
+- **Code Signing**: All distributed binaries are currently **unsigned**.
 
 ---
 
