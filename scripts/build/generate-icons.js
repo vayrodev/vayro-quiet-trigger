@@ -427,7 +427,7 @@ function renderSocialPreviewRGBA(w = 1280, h = 640) {
 }
 
 const rootDir = path.resolve(__dirname, '..', '..');
-const iconOutDir = path.join(rootDir, 'assets', 'icons');
+const iconOutDir = path.join(rootDir, 'photoshop-plugin', 'assets', 'icons');
 const vayroBrandDir = path.join(rootDir, 'assets', 'brand', 'vayro');
 const qtBrandDir = path.join(rootDir, 'assets', 'brand', 'quiet-trigger');
 fs.mkdirSync(iconOutDir, { recursive: true });
@@ -451,7 +451,7 @@ for (const [name, size, mode] of uxpIcons) {
   const png = encodePNG(size, size, renderQuietTriggerMarkRGBA(size, mode));
   fs.writeFileSync(path.join(iconOutDir, name), png);
 }
-console.log(`Generated ${uxpIcons.length} Photoshop UXP icons in assets/icons/`);
+console.log(`Generated ${uxpIcons.length} Photoshop UXP icons in photoshop-plugin/assets/icons/`);
 
 // 2. Multi-resolution Windows .ico (Tray, Helper EXE, Start Menu, Installer, Uninstaller)
 const icoSizes = [16, 24, 32, 48, 64, 256];

@@ -6,6 +6,8 @@
  */
 'use strict';
 
+const { resolveAndValidateLiveTarget, withSingleHistory } = require('../core/targetOperations.js');
+
 const selectionCommands = [
   {
     id: 'selection.selectAll',
@@ -20,7 +22,9 @@ const selectionCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Select All', async ({ app }) => {
-        await app.activeDocument.selection.selectAll();
+        const doc = app && app.activeDocument;
+        if (!doc || !doc.selection) throw new Error('No active document selection available.');
+        await doc.selection.selectAll();
       }),
   },
   {
@@ -37,7 +41,9 @@ const selectionCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Deselect', async ({ app }) => {
-        await app.activeDocument.selection.deselect();
+        const doc = app && app.activeDocument;
+        if (!doc || !doc.selection) throw new Error('No active document selection available.');
+        await doc.selection.deselect();
       }),
   },
   {
@@ -75,7 +81,9 @@ const selectionCommands = [
     destructive: false,
     handler: async ({ executeModal }) =>
       executeModal('Inverse Selection', async ({ app }) => {
-        await app.activeDocument.selection.inverse();
+        const doc = app && app.activeDocument;
+        if (!doc || !doc.selection) throw new Error('No active document selection available.');
+        await doc.selection.inverse();
       }),
   },
   {
@@ -90,7 +98,69 @@ const selectionCommands = [
     requiresLayer: false,
     requiresSelection: true,
     destructive: false,
-    handler: async ({ performMenuCommand }) => performMenuCommand(1036, 'Feather Selection'),
+    handler: async ({ performMenuCommand, executeModal, typedArgs, target }) => {
+      if (!typedArgs || typeof typedArgs.value !== 'number') {
+        return performMenuCommand(1036, 'Feather Selection');
+      }
+      if (target && typeof target.layerId === 'number') {
+        throw new Error('Feather Selection operates on the active selection, not a specific layer.');
+      }
+      const radius = typedArgs.value;
+      if (!Number.isInteger(radius) || radius < 1 || radius > 1000) {
+        throw new Error('Feather radius must be an integer between 1 and 1000 px.');
+      }
+      return executeModal(`Feather Selection (${radius}px)`, async ({ app, action, executionContext }) => {
+        const check = resolveAndValidateLiveTarget(app, target, { requiresLayer: false });
+        if (!check.ok) {
+          const err = new Error(check.error);
+          err.code = check.code;
+          err.stale = Boolean(check.stale);
+          throw err;
+        }
+        const doc = check.doc;
+        let hasSel = false;
+        try {
+          if (doc.selection && doc.selection.bounds) {
+            const b = doc.selection.bounds;
+            hasSel = (b.right - b.left) > 0 && (b.bottom - b.top) > 0;
+          }
+        } catch (_) {
+          hasSel = false;
+        }
+        if (!hasSel) {
+          throw new Error('Requires an active selection.');
+        }
+
+        return withSingleHistory(executionContext, doc.id, `Feather Selection (${radius}px)`, async () => {
+          if (doc.selection && typeof doc.selection.feather === 'function') {
+            await doc.selection.feather(radius);
+          } else if (action && typeof action.batchPlay === 'function') {
+            const res = await action.batchPlay(
+              [
+                {
+                  _obj: 'feather',
+                  radius: { _unit: 'pixelsUnit', _value: radius },
+                  selectionModifyEffectAtCanvasBounds: false,
+                  _options: { dialogOptions: 'dontDisplay' },
+                },
+              ],
+              { synchronousExecution: false }
+            );
+            if (Array.isArray(res)) {
+              const errEntry = res.find((r) => r && r._obj === 'error');
+              if (errEntry) {
+                const err = new Error(errEntry.message || 'Feather Selection failed in Photoshop.');
+                if (typeof errEntry.result === 'number') err.code = errEntry.result;
+                throw err;
+              }
+            }
+          } else {
+            throw new Error('Typed Feather Selection requires Photoshop 25+ or batchPlay support.');
+          }
+          return { value: radius, unit: 'px' };
+        });
+      });
+    },
   },
   {
     id: 'selection.expand',

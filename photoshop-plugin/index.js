@@ -14,16 +14,19 @@
 'use strict';
 
 const { getUXP } = require('./src/core/psEnv.js');
-const { getCurrentContext, subscribeContextChanges } = require('./src/core/contextDetector.js');
+const { getCurrentContext, refreshMaskStateAsync, invalidateMaskCache, subscribeContextChanges } = require('./src/core/contextDetector.js');
 const { CommandExecutor } = require('./src/core/commandExecutor.js');
+const { TargetIndex } = require('./src/core/targetIndex.js');
+const { DevTimingRecorder } = require('./src/core/devTiming.js');
 const { createDefaultRegistry } = require('./src/commands/index.js');
+const { discoverUserActionCommands } = require('./src/commands/userActions.js');
 const { SearchEngine } = require('./src/search/searchEngine.js');
 const { StorageManager } = require('./src/storage/storageManager.js');
 const { BridgeClient } = require('./src/bridge/bridgeClient.js');
 const { ConsoleUI } = require('./src/ui/consoleUI.js');
 const { SettingsUI } = require('./src/ui/settingsUI.js');
 
-console.log('[VAYRO Quiet Trigger 2.1.0] index.js evaluated successfully');
+console.log('[VAYRO Quiet Trigger 3.0.0] index.js evaluated successfully');
 
 let coreState = null;
 let corePromise = null;
@@ -62,9 +65,47 @@ function initBackgroundCore() {
 
 async function _doInitBackgroundCore() {
   const registry = createDefaultRegistry();
+  const targetIndex = new TargetIndex();
+  const devTiming = new DevTimingRecorder();
+
+  function refreshUserActions() {
+    try {
+      const discovered = discoverUserActionCommands();
+      const count = registry.replaceUserActions(discovered);
+      searchEngine.setCommands(registry.getAll());
+      return { ok: true, count };
+    } catch (err) {
+      return { ok: false, count: 0, error: err && err.message ? err.message : String(err) };
+    }
+  }
+
   const searchEngine = new SearchEngine(registry.getAll());
-  const storage = new StorageManager();
+  // Load initial user Photoshop Actions from app.actionTree (non-fatal if unavailable)
+  refreshUserActions();
+
+  let bridgeClient = null;
+  const storage = new StorageManager(null, {
+    onExternalPairingChanged: (nextSettings) => {
+      if (bridgeClient && nextSettings.bridgeEnabled && nextSettings.bridgeToken) {
+        bridgeClient.configure({
+          enabled: true,
+          port: nextSettings.bridgePort,
+          token: nextSettings.bridgeToken,
+        });
+      }
+      if (uiState && uiState.settingsUI && uiState.settingsUI.isVisible()) {
+        uiState.settingsUI.render();
+      }
+    },
+    onPersistenceError: (saveResult) => {
+      writeDiagnosticLog(`Storage persistence warning: ${saveResult && saveResult.error ? saveResult.error : 'in-memory only'}`);
+      if (uiState && uiState.consoleUI) {
+        uiState.consoleUI.setStatus('Settings could not be saved to disk (in-memory only).', 'error', 5000);
+      }
+    },
+  });
   await storage.load();
+  devTiming.setEnabled(Boolean(storage.getSettings().devTimingEnabled));
 
   const executor = new CommandExecutor({
     getSettings: () => storage.getSettings(),
@@ -82,14 +123,26 @@ async function _doInitBackgroundCore() {
     },
     onExecuted: async (cmd) => {
       await storage.recordRecent(cmd.id);
+      invalidateMaskCache();
+      targetIndex.invalidate();
+      if (cmd && (cmd.id === 'layer.createMask' || cmd.id === 'layer.applyMask' || cmd.requiresLayerMask)) {
+        await refreshMaskStateAsync();
+      }
+      if (bridgeClient) {
+        bridgeClient.pushContext();
+      }
     },
   });
 
-  const bridgeClient = new BridgeClient({
+  bridgeClient = new BridgeClient({
     onExecuteCommand: async (commandId, options = {}) => {
       const cmd = registry.getById(commandId);
       if (!cmd) return { ok: false, error: `Command "${commandId}" not found.` };
-      const freshCtx = getCurrentContext();
+      let freshCtx = getCurrentContext();
+      if (cmd.requiresLayerMask && freshCtx.hasDocument && freshCtx.hasActiveLayer) {
+        await refreshMaskStateAsync();
+        freshCtx = getCurrentContext();
+      }
       if (uiState && uiState.consoleUI) {
         uiState.consoleUI.setContext(freshCtx);
         const res = await uiState.consoleUI.executeCommand(cmd, { ...options, context: freshCtx });
@@ -101,6 +154,47 @@ async function _doInitBackgroundCore() {
         ...options,
       });
     },
+    onGetTargets: async ({ kind, query, filters, refresh, limit } = {}) => {
+      if (kind === 'document') {
+        const docs = targetIndex.searchDocuments({ normalized: String(query || '').toLowerCase() }, { limit });
+        return { ok: true, kind: 'document', revision: targetIndex.getContextRevision(), documents: docs };
+      }
+      const idxRes = await targetIndex.ensureLayerIndex({ force: Boolean(refresh) });
+      if (!idxRes.ok) {
+        return { ok: false, stale: Boolean(idxRes.stale), revision: idxRes.revision, layers: [] };
+      }
+      const matches = targetIndex.searchLayers(
+        { normalized: String(query || '').toLowerCase(), filters: filters || {} },
+        { limit }
+      );
+      return {
+        ok: true,
+        kind: 'layer',
+        revision: idxRes.revision,
+        documentId: idxRes.documentId,
+        documentName: idxRes.documentName,
+        totalLayers: idxRes.layers.length,
+        layers: matches,
+      };
+    },
+    onSelectTarget: async ({ kind, documentId, layerId } = {}) => {
+      if (kind === 'document') {
+        const res = await executor.activateDocument(documentId);
+        targetIndex.invalidate();
+        return res;
+      }
+      return executor.selectLayer(documentId, layerId);
+    },
+    onRefreshActions: async () => {
+      const res = refreshUserActions();
+      if (uiState && uiState.consoleUI) {
+        uiState.consoleUI.refreshResults();
+      }
+      return res;
+    },
+    onRepeatLast: async () => {
+      return executor.repeatLastCommand(registry);
+    },
     onFocusSearch: () => {
       if (uiState && uiState.settingsUI && uiState.settingsUI.isVisible()) {
         uiState.settingsUI.hide();
@@ -110,15 +204,7 @@ async function _doInitBackgroundCore() {
       }
     },
     onThemeUpdate: async (nextTheme, nextSavedCustom) => {
-      const saved = await storage.setAuroraTheme(nextTheme);
-      if (Array.isArray(nextSavedCustom)) {
-        for (const ct of nextSavedCustom) {
-          if (ct && ct.name && ct.theme) {
-            await storage.saveCustomTheme(ct.name, ct.theme);
-          }
-        }
-        await storage.setAuroraTheme(saved);
-      }
+      const saved = await storage.applyThemeSync(nextTheme, nextSavedCustom);
       if (uiState && uiState.consoleUI) {
         uiState.consoleUI.setContext(getCurrentContext());
         uiState.consoleUI.applyAuroraTheme(saved);
@@ -134,11 +220,14 @@ async function _doInitBackgroundCore() {
       }
       return storage.getFavorites();
     },
+    onGetContextSnapshot: () => ({
+      favorites: storage.getFavorites(),
+      recentCommands: storage.getRecentCommands(),
+      context: getCurrentContext(),
+    }),
     onGetCatalog: () => {
       const freshCtx = getCurrentContext();
-      if (uiState && uiState.consoleUI) {
-        uiState.consoleUI.setContext(freshCtx);
-      }
+      const s = storage.getSettings();
       return {
         commands: registry.getAll().map((c) => ({
           id: c.id,
@@ -150,16 +239,56 @@ async function _doInitBackgroundCore() {
           aliases: c.aliases || [],
           shortcut: c.shortcut || null,
           destructive: Boolean(c.destructive),
+          nonDestructiveTip: c.nonDestructiveTip || null,
+          requiresDocument: Boolean(c.requiresDocument),
+          requiresLayer: Boolean(c.requiresLayer),
+          requiresMultipleLayers: Boolean(c.requiresMultipleLayers),
+          requiresSingleLayer: Boolean(c.requiresSingleLayer),
+          requiresUnlockedLayer: Boolean(c.requiresUnlockedLayer),
+          requiresPixelOrSmartObject: Boolean(c.requiresPixelOrSmartObject),
+          requiresPixelLayer: Boolean(c.requiresPixelLayer),
+          requiresSelection: Boolean(c.requiresSelection),
+          requiresGroupLayer: Boolean(c.requiresGroupLayer),
+          requiresLayerMask: Boolean(c.requiresLayerMask),
+          unsupportedColorModes: Array.isArray(c.unsupportedColorModes) ? c.unsupportedColorModes : null,
+          requiresInput: Boolean(c.requiresInput),
+          inputPrompt: c.inputPrompt || null,
+          inputPlaceholder: c.inputPlaceholder || null,
+          isUserAction: Boolean(c.isUserAction),
+          actionSetName: c.actionSetName || null,
+          actionName: c.actionName || null,
+          isTypedCommand: Boolean(c.isTypedCommand),
         })),
         favorites: storage.getFavorites(),
         recentCommands: storage.getRecentCommands(),
+        personalCommands: storage.getPersonalCommands(),
         context: freshCtx,
+        contextRevision: targetIndex.getContextRevision(),
         theme: storage.getAuroraTheme(),
         savedCustomThemes: storage.getSavedCustomThemes(),
+        settings: {
+          confirmDestructiveActions: Boolean(s.confirmDestructiveActions),
+          disabledCategories: Array.isArray(s.disabledCategories) ? [...s.disabledCategories] : [],
+          defaultSearchCategory: s.defaultSearchCategory || 'All',
+          devTimingEnabled: Boolean(s.devTimingEnabled),
+          repeatShortcut: s.repeatShortcut || '',
+        },
+      };
+    },
+    onBeforeReconnect: async () => {
+      await storage.syncExternalPairing();
+      const s = storage.getSettings();
+      return {
+        enabled: Boolean(s.bridgeEnabled),
+        port: 47821,
+        token: s.bridgeToken || '',
       };
     },
     onStatusChange: (status) => {
       writeDiagnosticLog(`Bridge status=${status.status} err=${status.lastError || 'none'}`);
+      if (status.status === 'error') {
+        storage.syncExternalPairing().catch(() => {});
+      }
       if (uiState && uiState.consoleUI) {
         uiState.consoleUI.setBridgeConnected(status.status === 'connected');
       }
@@ -170,6 +299,7 @@ async function _doInitBackgroundCore() {
   });
 
   const unsubscribeContext = subscribeContextChanges((ctx) => {
+    targetIndex.invalidate();
     if (uiState && uiState.consoleUI) {
       uiState.consoleUI.setContext(ctx);
     }
@@ -190,11 +320,14 @@ async function _doInitBackgroundCore() {
     searchEngine,
     storage,
     executor,
+    targetIndex,
+    devTiming,
+    refreshUserActions,
     bridgeClient,
     unsubscribeContext,
   };
 
-  await writeDiagnosticLog(`Core v2.1.0 initialized (${registry.size()} commands, PS=${getCurrentContext().photoshopVersion || 'unknown'}, theme=${storage.getAuroraTheme().preset})`);
+  await writeDiagnosticLog(`Core v3.0.0 initialized (${registry.size()} commands, PS=${getCurrentContext().photoshopVersion || 'unknown'}, theme=${storage.getAuroraTheme().preset})`);
   return coreState;
 }
 
@@ -224,6 +357,7 @@ async function _doMountPanelUI() {
     storage: core.storage,
     registry: core.registry,
     bridgeClient: core.bridgeClient,
+    devTiming: core.devTiming,
     onClose: () => {
       settingsUI.hide();
       consoleUI.focusSearch();
@@ -233,14 +367,16 @@ async function _doMountPanelUI() {
     },
     onCommitTheme: async (savedTheme) => {
       if (consoleUI) consoleUI.applyAuroraTheme(savedTheme);
-      core.bridgeClient.pushTheme(savedTheme, core.storage.getSavedCustomThemes());
+      const pushRes = core.bridgeClient.pushTheme(savedTheme, core.storage.getSavedCustomThemes());
+      return { bridgeDispatched: Boolean(pushRes && pushRes.dispatched) };
     },
     onStateChanged: (opts = {}) => {
+      const s = core.storage.getSettings();
+      core.devTiming.setEnabled(Boolean(s.devTimingEnabled));
       consoleUI.applyAuroraTheme(core.storage.getAuroraTheme());
       consoleUI.refreshResults();
-      core.bridgeClient.pushContext();
+      core.bridgeClient.pushCatalog();
       if (opts.reconnectBridge) {
-        const s = core.storage.getSettings();
         core.bridgeClient.configure({
           enabled: s.bridgeEnabled,
           port: s.bridgePort,
@@ -257,15 +393,40 @@ async function _doMountPanelUI() {
     executor: core.executor,
     storage: core.storage,
     settingsUI,
+    targetIndex: core.targetIndex,
+    devTiming: core.devTiming,
+    onRefreshActions: () => {
+      const res = core.refreshUserActions();
+      core.bridgeClient.pushCatalog();
+      return res;
+    },
+    onFavoritesChanged: () => core.bridgeClient.pushContext(),
   });
 
   consoleUI.initFromSettings();
   consoleUI.setContext(getCurrentContext());
   consoleUI.setBridgeConnected(core.bridgeClient.getStatus().status === 'connected');
+  refreshMaskStateAsync()
+    .then((res) => {
+      if (res && !res.stale && uiState && uiState.consoleUI) {
+        uiState.consoleUI.setContext(getCurrentContext());
+      }
+    })
+    .catch(() => {});
   consoleUI.setStatus(`${core.registry.size()} ready`);
 
+  // Optional development-only Real-Host QA Runner UI (strictly absent from production .ccx)
+  try {
+    const devMod = require('./src/dev-tests/devTestPanelUI.js');
+    if (devMod && typeof devMod.mountDevTestUI === 'function') {
+      devMod.mountDevTestUI({ root, registry: core.registry });
+    }
+  } catch (_) {
+    // Expected in production packages where src/dev-tests/ is excluded
+  }
+
   uiState = { consoleUI, settingsUI };
-  await writeDiagnosticLog('Panel UI v2.1.0 mounted');
+  await writeDiagnosticLog('Panel UI v3.0.0 mounted');
   return uiState;
 }
 

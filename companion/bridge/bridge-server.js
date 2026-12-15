@@ -16,13 +16,87 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { execFileSync } = require('child_process');
 const installedThemePath = path.resolve(__dirname, '..', 'src', 'theme', 'themeSystem.js');
 const repoThemePath = path.resolve(__dirname, '..', '..', 'photoshop-plugin', 'src', 'theme', 'themeSystem.js');
-const { sanitizeTheme, createThemeFromPreset } = require(
+const {
+  sanitizeTheme,
+  sanitizeCustomThemes,
+  validateCustomThemeList,
+  HARD_MAX_CUSTOM_THEMES,
+  createThemeFromPreset,
+} = require(
   fs.existsSync(installedThemePath) ? installedThemePath : repoThemePath
 );
+const installedParserPath = path.resolve(__dirname, '..', 'src', 'search', 'queryParser.js');
+const repoParserPath = path.resolve(__dirname, '..', '..', 'photoshop-plugin', 'src', 'search', 'queryParser.js');
+let parseQuery = null;
+try {
+  const parserMod = require(fs.existsSync(installedParserPath) ? installedParserPath : repoParserPath);
+  parseQuery = parserMod.parseQuery;
+} catch (_) {
+  parseQuery = null;
+}
+
+const PROTOCOL_VERSION = 3;
+const BRIDGE_CAPABILITIES = Object.freeze([
+  'typedCommands',
+  'targetIndex',
+  'userActions',
+  'personalCommands',
+  'repeatLast',
+]);
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+const MAX_HTTP_BODY_BYTES = 64 * 1024;
+const MAX_WS_PAYLOAD_BYTES = 2 * 1024 * 1024;
+const ALLOWED_HOTKEYS = Object.freeze(['Ctrl+Alt+Space', 'Ctrl+Shift+Space', 'Ctrl+Space']);
+
+function isAllowedLoopbackHost(hostHeader) {
+  if (!hostHeader || typeof hostHeader !== 'string') return false;
+  const h = hostHeader.trim().toLowerCase();
+  return (
+    h === '127.0.0.1' ||
+    h === 'localhost' ||
+    h === '[::1]' ||
+    /^127\.0\.0\.1:\d{1,5}$/.test(h) ||
+    /^localhost:\d{1,5}$/.test(h) ||
+    /^\[::1\]:\d{1,5}$/.test(h)
+  );
+}
+
+function isDisallowedBrowserOrigin(originHeader) {
+  if (!originHeader || typeof originHeader !== 'string') return false;
+  const o = originHeader.trim().toLowerCase();
+  return o.startsWith('http://') || o.startsWith('https://');
+}
+
+function encodeWsCloseFrame(code = 1002) {
+  const buf = Buffer.alloc(4);
+  buf[0] = 0x88; // FIN + Close opcode
+  buf[1] = 2;
+  buf.writeUInt16BE(code, 2);
+  return buf;
+}
+
+function restrictFileToCurrentUser(filePath) {
+  try {
+    if (process.platform === 'win32') {
+      const user = process.env.USERNAME;
+      if (user && /^[a-zA-Z0-9._\-\s]+$/.test(user)) {
+        execFileSync('icacls', [filePath, '/inheritance:r', '/grant:r', `${user}:(R,W)`], {
+          stdio: 'ignore',
+          timeout: 3000,
+        });
+      }
+    } else {
+      fs.chmodSync(filePath, 0o600);
+    }
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
 
 function safeTokenEqual(provided, expected) {
   if (typeof provided !== 'string' || typeof expected !== 'string') return false;
@@ -60,7 +134,7 @@ function encodeWsTextFrame(text) {
 /**
  * Minimal RFC 6455 WebSocket frame decoder (client -> server, masked frames).
  */
-function decodeWsFrames(buffer) {
+function decodeWsFrames(buffer, maxPayloadBytes = MAX_WS_PAYLOAD_BYTES) {
   const messages = [];
   let offset = 0;
 
@@ -79,8 +153,21 @@ function decodeWsFrames(buffer) {
       headerLen = 4;
     } else if (payloadLen === 127) {
       if (offset + 10 > buffer.length) break;
-      payloadLen = Number(buffer.readBigUInt64BE(offset + 2));
+      const bigLen = buffer.readBigUInt64BE(offset + 2);
+      if (bigLen > BigInt(maxPayloadBytes)) {
+        return { messages, remaining: Buffer.alloc(0), protocolError: 'Payload exceeds maximum allowed size.', closeCode: 1009 };
+      }
+      payloadLen = Number(bigLen);
       headerLen = 10;
+    }
+
+    // RFC 6455 Section 5.5: Control frames (opcode >= 0x08) MUST NOT be fragmented and MUST have payload <= 125 bytes
+    if (opcode >= 0x08 && (!fin || payloadLen > 125)) {
+      return { messages, remaining: Buffer.alloc(0), protocolError: 'Invalid RFC 6455 control frame.', closeCode: 1002 };
+    }
+
+    if (payloadLen > maxPayloadBytes) {
+      return { messages, remaining: Buffer.alloc(0), protocolError: 'Payload exceeds maximum allowed size.', closeCode: 1009 };
     }
 
     const maskLen = masked ? 4 : 0;
@@ -103,7 +190,7 @@ function decodeWsFrames(buffer) {
     offset += totalLen;
   }
 
-  return { messages, remaining: buffer.subarray(offset) };
+  return { messages, remaining: buffer.subarray(offset), protocolError: null, closeCode: null };
 }
 
 function getUserDataDir(baseLocalAppData = null) {
@@ -181,7 +268,8 @@ function loadPersistedTheme(themeFilePath) {
     const parsed = JSON.parse(raw);
     return {
       theme: sanitizeTheme(parsed.theme || parsed),
-      savedCustomThemes: Array.isArray(parsed.savedCustomThemes) ? parsed.savedCustomThemes : [],
+      // Preserve oversized persisted theme.json on load so existing user themes stay recoverable (DATA-004)
+      savedCustomThemes: sanitizeCustomThemes(parsed.savedCustomThemes, { preserveOversized: true }),
     };
   } catch (_) {
     return { theme: createThemeFromPreset('aurora'), savedCustomThemes: [] };
@@ -192,9 +280,9 @@ function savePersistedTheme(themeFilePath, theme, savedCustomThemes) {
   try {
     const payload = {
       theme: sanitizeTheme(theme),
-      savedCustomThemes: Array.isArray(savedCustomThemes) ? savedCustomThemes : [],
+      savedCustomThemes: sanitizeCustomThemes(savedCustomThemes, { preserveOversized: true }),
     };
-    fs.writeFileSync(themeFilePath, JSON.stringify(payload, null, 2), 'utf8');
+    atomicWriteFile(themeFilePath, JSON.stringify(payload, null, 2));
   } catch (_) {
     // Never crash bridge on theme file write issue
   }
@@ -205,10 +293,58 @@ function createBridgeServer(options = {}) {
   const host = '127.0.0.1'; // Hardcoded loopback-only
   const token = options.token || crypto.randomBytes(32).toString('hex');
   const themeFilePath = options.themeFilePath === null ? null : (options.themeFilePath || getThemeFilePath());
+  const settingsFilePath = options.settingsFilePath === null
+    ? null
+    : (options.settingsFilePath || path.join(getUserDataDir(), 'helper-settings.json'));
 
   const initialThemeData = themeFilePath
     ? loadPersistedTheme(themeFilePath)
     : { theme: createThemeFromPreset('aurora'), savedCustomThemes: [] };
+
+  let cachedHelperSettings = { hotkey: 'Ctrl+Alt+Space', paused: false, paletteMode: 'resident' };
+  const ALLOWED_PALETTE_MODES = ['resident', 'powershell'];
+  if (settingsFilePath) {
+    try {
+      const raw = fs.readFileSync(settingsFilePath, 'utf8').replace(/^\uFEFF/, '');
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        cachedHelperSettings = {
+          ...parsed,
+          hotkey: ALLOWED_HOTKEYS.includes(parsed.hotkey) ? parsed.hotkey : 'Ctrl+Alt+Space',
+          paused: Boolean(parsed.paused),
+          paletteMode: ALLOWED_PALETTE_MODES.includes(parsed.paletteMode) ? parsed.paletteMode : 'resident',
+        };
+      }
+    } catch (_) {}
+  }
+
+  function persistHelperSettings(next) {
+    if (!next || typeof next !== 'object') return false;
+    if (next.hotkey && !ALLOWED_HOTKEYS.includes(next.hotkey)) return false;
+    if (next.paletteMode && !ALLOWED_PALETTE_MODES.includes(next.paletteMode)) return false;
+    // Re-read on disk first so external edits by QuietTriggerHelper (paused / paletteMode) are never lost (RC4-AUD-09)
+    let onDisk = {};
+    if (settingsFilePath) {
+      try {
+        const raw = fs.readFileSync(settingsFilePath, 'utf8').replace(/^\uFEFF/, '');
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') onDisk = parsed;
+      } catch (_) {}
+    }
+    cachedHelperSettings = {
+      ...cachedHelperSettings,
+      ...onDisk,
+      ...(next.hotkey ? { hotkey: next.hotkey } : {}),
+      ...(typeof next.paused === 'boolean' ? { paused: next.paused } : {}),
+      ...(next.paletteMode ? { paletteMode: next.paletteMode } : {}),
+    };
+    if (settingsFilePath) {
+      try {
+        atomicWriteFile(settingsFilePath, JSON.stringify(cachedHelperSettings, null, 2));
+      } catch (_) {}
+    }
+    return true;
+  }
 
   let psSocket = null;
   let cachedCatalog = {
@@ -218,6 +354,11 @@ function createBridgeServer(options = {}) {
     context: null,
     theme: initialThemeData.theme,
     savedCustomThemes: initialThemeData.savedCustomThemes,
+    settings: {
+      confirmDestructiveActions: true,
+      disabledCategories: [],
+      defaultSearchCategory: 'All',
+    },
   };
   const pendingRequests = new Map();
 
@@ -231,15 +372,19 @@ function createBridgeServer(options = {}) {
     try {
       const msg = JSON.parse(text);
       if (msg.type === 'catalog') {
+        let nextSavedCustom = cachedCatalog.savedCustomThemes;
+        if (Array.isArray(msg.savedCustomThemes)) {
+          const check = validateCustomThemeList(msg.savedCustomThemes);
+          if (check.ok) nextSavedCustom = check.themes;
+        }
         cachedCatalog = {
           commands: msg.commands || [],
           favorites: msg.favorites || [],
           recentCommands: msg.recentCommands || [],
           context: msg.context || null,
           theme: msg.theme ? sanitizeTheme(msg.theme) : cachedCatalog.theme,
-          savedCustomThemes: Array.isArray(msg.savedCustomThemes)
-            ? msg.savedCustomThemes
-            : cachedCatalog.savedCustomThemes,
+          savedCustomThemes: nextSavedCustom,
+          settings: msg.settings && typeof msg.settings === 'object' ? msg.settings : cachedCatalog.settings,
         };
         if (themeFilePath && msg.theme) {
           savePersistedTheme(themeFilePath, cachedCatalog.theme, cachedCatalog.savedCustomThemes);
@@ -254,11 +399,16 @@ function createBridgeServer(options = {}) {
       } else if (msg.type === 'themeUpdate' && msg.theme) {
         cachedCatalog.theme = sanitizeTheme(msg.theme);
         if (Array.isArray(msg.savedCustomThemes)) {
-          cachedCatalog.savedCustomThemes = msg.savedCustomThemes;
+          const check = validateCustomThemeList(msg.savedCustomThemes);
+          if (check.ok) {
+            cachedCatalog.savedCustomThemes = check.themes;
+          }
         }
         if (themeFilePath) {
           savePersistedTheme(themeFilePath, cachedCatalog.theme, cachedCatalog.savedCustomThemes);
         }
+      } else if (msg.type === 'settingsUpdate' && msg.settings) {
+        persistHelperSettings(msg.settings);
       }
       if (msg.requestId && pendingRequests.has(msg.requestId)) {
         const { resolve, timer } = pendingRequests.get(msg.requestId);
@@ -289,29 +439,56 @@ function createBridgeServer(options = {}) {
 
   function readJsonBody(req) {
     return new Promise((resolve, reject) => {
-      let raw = '';
+      let bytes = 0;
+      const chunks = [];
+      let settled = false;
       req.on('data', (chunk) => {
-        raw += chunk;
-        if (raw.length > 1024 * 64) {
+        if (settled) return;
+        bytes += chunk.length;
+        if (bytes > MAX_HTTP_BODY_BYTES) {
+          settled = true;
+          req.destroy();
           reject(new Error('Payload too large'));
+          return;
         }
+        chunks.push(chunk);
       });
       req.on('end', () => {
-        if (!raw) return resolve({});
+        if (settled) return;
+        settled = true;
+        if (chunks.length === 0) return resolve({});
         try {
-          resolve(JSON.parse(raw));
+          resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
         } catch (_) {
           reject(new Error('Invalid JSON'));
         }
+      });
+      req.on('error', (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
       });
     });
   }
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${host}:${port}`);
-    const providedToken = req.headers['x-zau-token'] || url.searchParams.get('token') || '';
-
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+    // SEC-001: Reject non-loopback Host headers (DNS rebinding) and browser Origin headers (CSRF)
+    if (!isAllowedLoopbackHost(req.headers.host)) {
+      res.writeHead(403);
+      res.end(JSON.stringify({ ok: false, error: 'Forbidden: non-loopback Host header.' }));
+      return;
+    }
+    if (isDisallowedBrowserOrigin(req.headers.origin)) {
+      res.writeHead(403);
+      res.end(JSON.stringify({ ok: false, error: 'Forbidden: browser Origin header not allowed.' }));
+      return;
+    }
+
+    const url = new URL(req.url, `http://${host}:${port}`);
+    // SEC-001: Require header token on HTTP routes (disallow ?token= query leakage on HTTP)
+    const providedToken = req.headers['x-zau-token'] || req.headers['x-quiet-trigger-token'] || '';
 
     if (!safeTokenEqual(providedToken, token)) {
       res.writeHead(401);
@@ -326,6 +503,8 @@ function createBridgeServer(options = {}) {
           ok: true,
           host,
           port: server.address().port,
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: BRIDGE_CAPABILITIES,
           photoshopConnected: Boolean(psSocket && !psSocket.destroyed),
           commandCount: cachedCatalog.commands.length,
         })
@@ -338,10 +517,98 @@ function createBridgeServer(options = {}) {
       res.end(
         JSON.stringify({
           ok: true,
+          protocolVersion: PROTOCOL_VERSION,
+          capabilities: BRIDGE_CAPABILITIES,
           photoshopConnected: Boolean(psSocket && !psSocket.destroyed),
           ...cachedCatalog,
         })
       );
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/parse') {
+      try {
+        const body = await readJsonBody(req);
+        if (typeof parseQuery !== 'function') {
+          res.writeHead(501);
+          res.end(JSON.stringify({ ok: false, error: 'Parser module unavailable.' }));
+          return;
+        }
+        const parsed = parseQuery(typeof body.query === 'string' ? body.query : '', {
+          pinnedTarget: body.pinnedTarget || null,
+        });
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, parsed }));
+      } catch (err) {
+        res.writeHead(400);
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
+    if (req.method === 'GET' && url.pathname === '/targets') {
+      try {
+        const kind = url.searchParams.get('kind') === 'document' ? 'document' : 'layer';
+        const q = url.searchParams.get('q') || '';
+        const refresh = url.searchParams.get('refresh') === '1';
+        const limitRaw = parseInt(url.searchParams.get('limit') || '50', 10);
+        const limit = Number.isInteger(limitRaw) && limitRaw > 0 && limitRaw <= 200 ? limitRaw : 50;
+        const reply = await requestFromPhotoshop({
+          type: 'getTargets',
+          kind,
+          query: q,
+          refresh,
+          limit,
+        }, 8000);
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, ...(reply.result || {}) }));
+      } catch (err) {
+        res.writeHead(502);
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/select-target') {
+      try {
+        const body = await readJsonBody(req);
+        const kind = body.kind === 'document' ? 'document' : 'layer';
+        const reply = await requestFromPhotoshop({
+          type: 'selectTarget',
+          kind,
+          documentId: body.documentId,
+          layerId: body.layerId,
+        }, 8000);
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, response: reply.result || reply }));
+      } catch (err) {
+        res.writeHead(502);
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/refresh-actions') {
+      try {
+        const reply = await requestFromPhotoshop({ type: 'refreshActions' }, 8000);
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, response: reply.result || reply }));
+      } catch (err) {
+        res.writeHead(502);
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/repeat-last') {
+      try {
+        const reply = await requestFromPhotoshop({ type: 'repeatLast' }, 15000);
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, response: reply.result || reply }));
+      } catch (err) {
+        res.writeHead(502);
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
       return;
     }
 
@@ -358,8 +625,13 @@ function createBridgeServer(options = {}) {
           : 15000;
         const reply = await requestFromPhotoshop({
           type: 'execute',
+          protocolVersion: PROTOCOL_VERSION,
           commandId: body.commandId,
+          operationId: typeof body.operationId === 'string' ? body.operationId : undefined,
           inputValue: body.inputValue,
+          typedArgs: body.typedArgs && typeof body.typedArgs === 'object' ? body.typedArgs : undefined,
+          target: body.target && typeof body.target === 'object' ? body.target : undefined,
+          contextRevision: typeof body.contextRevision === 'number' ? body.contextRevision : undefined,
           skipConfirmation: Boolean(body.skipConfirmation),
         }, reqTimeout);
         res.writeHead(200);
@@ -387,9 +659,23 @@ function createBridgeServer(options = {}) {
       try {
         const body = await readJsonBody(req);
         const nextTheme = sanitizeTheme(body.theme || body);
-        const nextCustom = Array.isArray(body.savedCustomThemes)
-          ? body.savedCustomThemes
-          : cachedCatalog.savedCustomThemes;
+        let nextCustom = cachedCatalog.savedCustomThemes;
+        if (Array.isArray(body.savedCustomThemes)) {
+          const validation = validateCustomThemeList(body.savedCustomThemes);
+          if (!validation.ok) {
+            res.writeHead(400);
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: validation.warning,
+                overflowCount: validation.overflowCount,
+                hardLimit: HARD_MAX_CUSTOM_THEMES,
+              })
+            );
+            return;
+          }
+          nextCustom = validation.themes;
+        }
 
         cachedCatalog.theme = nextTheme;
         cachedCatalog.savedCustomThemes = nextCustom;
@@ -453,13 +739,44 @@ function createBridgeServer(options = {}) {
       return;
     }
 
+    if (req.method === 'GET' && url.pathname === '/settings') {
+      res.writeHead(200);
+      res.end(JSON.stringify({ ok: true, settings: { ...cachedHelperSettings } }));
+      return;
+    }
+
+    if (req.method === 'POST' && url.pathname === '/settings') {
+      try {
+        const body = await readJsonBody(req);
+        const next = body.settings || body;
+        if (!next || !ALLOWED_HOTKEYS.includes(next.hotkey)) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ ok: false, error: 'Invalid hotkey setting.' }));
+          return;
+        }
+        persistHelperSettings({ hotkey: next.hotkey });
+        res.writeHead(200);
+        res.end(JSON.stringify({ ok: true, settings: { ...cachedHelperSettings } }));
+      } catch (err) {
+        res.writeHead(400);
+        res.end(JSON.stringify({ ok: false, error: err.message }));
+      }
+      return;
+    }
+
     res.writeHead(404);
     res.end(JSON.stringify({ ok: false, error: 'Not found.' }));
   });
 
   server.on('upgrade', (req, socket) => {
+    if (!isAllowedLoopbackHost(req.headers.host) || isDisallowedBrowserOrigin(req.headers.origin)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+
     const url = new URL(req.url, `http://${host}:${port}`);
-    const providedToken = url.searchParams.get('token') || '';
+    const providedToken = req.headers['x-zau-token'] || url.searchParams.get('token') || '';
     const key = req.headers['sec-websocket-key'];
 
     if (!safeTokenEqual(providedToken, token) || !key) {
@@ -492,9 +809,20 @@ function createBridgeServer(options = {}) {
 
     let rxBuf = Buffer.alloc(0);
     let fragChunks = [];
+    let fragBytes = 0;
     socket.on('data', (chunk) => {
+      if (rxBuf.length + chunk.length > MAX_WS_PAYLOAD_BYTES + 14) {
+        try { socket.write(encodeWsCloseFrame(1009)); } catch (_) {}
+        socket.destroy();
+        return;
+      }
       rxBuf = Buffer.concat([rxBuf, chunk]);
-      const { messages, remaining } = decodeWsFrames(rxBuf);
+      const { messages, remaining, protocolError, closeCode } = decodeWsFrames(rxBuf, MAX_WS_PAYLOAD_BYTES);
+      if (protocolError) {
+        try { socket.write(encodeWsCloseFrame(closeCode || 1002)); } catch (_) {}
+        socket.destroy();
+        return;
+      }
       rxBuf = remaining;
       for (const m of messages) {
         if (m.opcode === 0x01) {
@@ -502,17 +830,25 @@ function createBridgeServer(options = {}) {
             handlePsMessage(m.payload.toString('utf8'));
           } else {
             fragChunks = [m.payload];
+            fragBytes = m.payload.length;
           }
         } else if (m.opcode === 0x00) {
+          fragBytes += m.payload.length;
+          if (fragBytes > MAX_WS_PAYLOAD_BYTES) {
+            try { socket.write(encodeWsCloseFrame(1009)); } catch (_) {}
+            socket.destroy();
+            return;
+          }
           fragChunks.push(m.payload);
           if (m.fin) {
             handlePsMessage(Buffer.concat(fragChunks).toString('utf8'));
             fragChunks = [];
+            fragBytes = 0;
           }
         } else if (m.opcode === 0x08) {
           socket.end();
         } else if (m.opcode === 0x09) {
-          // Ping -> Pong
+          // Ping -> Pong (payloadLen <= 125 already validated per RFC 6455 §5.5)
           const pong = Buffer.concat([Buffer.from([0x8a, m.payload.length]), m.payload]);
           socket.write(pong);
         }
@@ -585,6 +921,7 @@ function loadExistingToken(baseLocalAppData = null) {
 function saveSessionFile(info, baseLocalAppData = null) {
   const filePath = getSessionFilePath(baseLocalAppData);
   atomicWriteFile(filePath, JSON.stringify(info, null, 2));
+  restrictFileToCurrentUser(filePath);
   return filePath;
 }
 
@@ -608,7 +945,25 @@ function ensurePhotoshopPluginPairing(info, options = {}) {
       }
     }
   } catch (_) {}
-  if (versions.length === 0) versions.push('26');
+  if (versions.length === 0) {
+    const yearToMajor = { '2023': '24', '2024': '25', '2025': '26', '2026': '27' };
+    const pfRoot = options.programFiles || (options.appData ? null : process.env.ProgramFiles);
+    if (pfRoot) {
+      try {
+        const adobeDir = path.join(pfRoot, 'Adobe');
+        if (fs.existsSync(adobeDir)) {
+          for (const d of fs.readdirSync(adobeDir, { withFileTypes: true })) {
+            if (!d.isDirectory() || !d.name.startsWith('Adobe Photoshop')) continue;
+            const m = /202[3-6]/.exec(d.name);
+            if (m && yearToMajor[m[0]] && !versions.includes(yearToMajor[m[0]])) {
+              versions.push(yearToMajor[m[0]]);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    if (versions.length === 0) versions.push('26');
+  }
 
   const pairedPaths = [];
   for (const ver of versions) {
@@ -656,19 +1011,37 @@ if (require.main === module) {
   const silent = process.argv.includes('--silent');
   const portArgIdx = process.argv.indexOf('--port');
   const port = portArgIdx !== -1 ? parseInt(process.argv[portArgIdx + 1], 10) : 47821;
+  const dataDirIdx = process.argv.indexOf('--data-dir');
+  const customDataDir = dataDirIdx !== -1 ? process.argv[dataDirIdx + 1] : null;
+  const noMigration = process.argv.includes('--no-migration') || Boolean(customDataDir);
+  const noPairing = process.argv.includes('--no-pairing') || Boolean(customDataDir);
   const rotate = process.argv.includes('--rotate-token');
 
-  // Safely migrate legacy ZAU Console 2.0.0 user data before loading token/theme
-  migrateLegacyZauData();
+  // Safely migrate legacy ZAU Console 2.0.0 user data only in production mode (never in --data-dir dev profile)
+  if (!noMigration) {
+    migrateLegacyZauData();
+  }
 
-  const existingToken = rotate ? null : loadExistingToken();
-  const bridge = createBridgeServer({ port, token: existingToken || undefined });
+  const effectiveDataDir = customDataDir ? (fs.mkdirSync(customDataDir, { recursive: true }), customDataDir) : null;
+  const existingToken = rotate ? null : (effectiveDataDir ? null : loadExistingToken());
+  const bridge = createBridgeServer({
+    port,
+    token: existingToken || undefined,
+    themeFilePath: effectiveDataDir ? path.join(effectiveDataDir, 'theme.json') : undefined,
+    settingsFilePath: effectiveDataDir ? path.join(effectiveDataDir, 'helper-settings.json') : undefined,
+  });
 
   bridge
     .start()
     .then((info) => {
-      const sessionFile = saveSessionFile(info);
-      ensurePhotoshopPluginPairing(info);
+      const sessionFile = effectiveDataDir
+        ? (atomicWriteFile(path.join(effectiveDataDir, 'bridge-session.json'), JSON.stringify(info, null, 2)),
+           restrictFileToCurrentUser(path.join(effectiveDataDir, 'bridge-session.json')),
+           path.join(effectiveDataDir, 'bridge-session.json'))
+        : saveSessionFile(info);
+      if (!noPairing) {
+        ensurePhotoshopPluginPairing(info);
+      }
       if (!silent) {
         console.log('====================================================');
         console.log('  Quiet Trigger by VAYRO — Local Loopback Bridge');
@@ -692,9 +1065,17 @@ if (require.main === module) {
 module.exports = {
   createBridgeServer,
   encodeWsTextFrame,
+  encodeWsCloseFrame,
   decodeWsFrames,
   safeTokenEqual,
+  isAllowedLoopbackHost,
+  isDisallowedBrowserOrigin,
+  restrictFileToCurrentUser,
+  MAX_HTTP_BODY_BYTES,
+  MAX_WS_PAYLOAD_BYTES,
+  ALLOWED_HOTKEYS,
   getUserDataDir,
   migrateLegacyZauData,
   ensurePhotoshopPluginPairing,
+  saveSessionFile,
 };

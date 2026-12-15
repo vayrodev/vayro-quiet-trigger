@@ -33,6 +33,10 @@
       <div class="search-ring">
         <div class="search-wrap">
           <span id="zauSearchIcon" class="search-icon"></span>
+          <div id="zauTargetChip" class="target-chip hidden" title="Pinned layer target (Backspace or Esc to clear)">
+            <span id="zauTargetChipText" class="target-chip-text"></span>
+            <span id="zauTargetChipClear" class="target-chip-clear" role="button" tabindex="0" aria-label="Clear target">×</span>
+          </div>
           <input
             id="zauSearchInput"
             class="search-input"
@@ -40,8 +44,8 @@
             uxp-quiet="true"
             autocomplete="off"
             spellcheck="false"
-            placeholder="Search commands, tools, effects..."
-            aria-label="Search Photoshop commands"
+            placeholder="Search, @layer opacity 35, blur 2.5, #doc..."
+            aria-label="Search Photoshop commands, layers, or documents"
           />
           <div id="zauClearSearch" class="clear-btn hidden" role="button" tabindex="0" title="Clear search" aria-label="Clear"></div>
         </div>
@@ -49,11 +53,16 @@
 
       <div id="zauLoadingBar" class="loading-bar hidden"></div>
 
-      <!-- COMPACT NAVIGATION: FAVORITES / RECENT + CATEGORY DROPDOWN -->
+      <!-- COMPACT INLINE FEEDBACK / FIRST-RUN HELP / PERSONAL SAVE BANNER -->
+      <div id="zauInlineBanner" class="inline-banner hidden" role="status" aria-live="polite"></div>
+
+      <!-- COMPACT NAVIGATION: FAVORITES / RECENT / ACTIONS + CATEGORY DROPDOWN -->
       <div class="nav-row" aria-label="Command navigation">
         <div class="nav-left">
           <div id="zauNavFavorites" class="nav-pill" role="button" tabindex="0">Favorites</div>
           <div id="zauNavRecent" class="nav-pill" role="button" tabindex="0">Recent</div>
+          <div id="zauNavActions" class="nav-pill" role="button" tabindex="0">Actions</div>
+          <div id="zauRefreshActionsBtn" class="nav-pill nav-pill-refresh hidden" role="button" tabindex="0" title="Refresh loaded Photoshop Actions">↻</div>
         </div>
         <div class="nav-right">
           <select id="zauCategorySelect" class="nav-cat-select" aria-label="Filter by category">
@@ -80,7 +89,7 @@
           <span><span class="kbd">Tab</span></span>
           <span><span class="kbd">Esc</span></span>
         </div>
-        <div id="zauStatusText" class="status-text tone-normal">Ready</div>
+        <div id="zauStatusText" class="status-text tone-normal" aria-live="polite">Ready</div>
       </div>
     </div>
 

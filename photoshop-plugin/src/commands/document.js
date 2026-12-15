@@ -6,6 +6,82 @@
  */
 'use strict';
 
+function isValidDocumentId(id) {
+  return typeof id === 'number' && Number.isInteger(id) && id > 0;
+}
+
+/**
+ * Validates active document identity inside executeAsModal before any canvas mutation.
+ * Never falls back to ordinal:first or ordinal:targetEnum when identity is uncertain.
+ */
+function requireVerifiedActiveDocument(app, expectedDocId) {
+  const doc = app && app.activeDocument;
+  if (!doc) {
+    throw new Error('Target document was closed before execution.');
+  }
+  if (!isValidDocumentId(doc.id)) {
+    throw new Error(
+      'Unable to verify active document identity (missing or invalid document ID). Please refocus the target document and try again.'
+    );
+  }
+  if (expectedDocId !== null && doc.id !== expectedDocId) {
+    throw new Error(
+      `Active document changed before execution (expected document ID ${expectedDocId}, found ${doc.id}).`
+    );
+  }
+  return doc;
+}
+
+/**
+ * Flips the intended active document canvas safely inside executeAsModal.
+ * Requires a valid numeric document ID captured before execution and revalidated
+ * inside the modal boundary so multi-document sessions never target an uncertain document.
+ */
+async function flipActiveCanvas({ executeModal, context }, orientation, commandLabel) {
+  const hasExplicitContextDocId = Boolean(context && 'documentId' in context);
+  const rawContextId = hasExplicitContextDocId ? context.documentId : null;
+  if (hasExplicitContextDocId && !isValidDocumentId(rawContextId)) {
+    throw new Error(
+      'Unable to verify intended document identity (missing or invalid document ID). Please refocus the target document and try again.'
+    );
+  }
+  const expectedDocId = isValidDocumentId(rawContextId) ? rawContextId : null;
+
+  return executeModal(commandLabel, async ({ app, action }) => {
+    const doc = requireVerifiedActiveDocument(app, expectedDocId);
+    const targetRef = { _ref: 'document', _id: doc.id };
+
+    const result = await action.batchPlay(
+      [
+        {
+          _obj: 'flip',
+          _target: [targetRef],
+          axis: { _enum: 'orientation', _value: orientation },
+          _options: { dialogOptions: 'dontDisplay' },
+        },
+      ],
+      { synchronousExecution: false }
+    );
+
+    if (Array.isArray(result)) {
+      const errEntry = result.find((r) => r && r._obj === 'error');
+      if (errEntry) {
+        const err = new Error(
+          errEntry.message ||
+            (typeof errEntry.result === 'number'
+              ? `Photoshop command failed (code ${errEntry.result}).`
+              : 'Photoshop command failed.')
+        );
+        if (typeof errEntry.result === 'number') {
+          err.code = errEntry.result;
+        }
+        throw err;
+      }
+    }
+    return result;
+  });
+}
+
 const documentCommands = [
   {
     id: 'doc.new',
@@ -79,10 +155,13 @@ const documentCommands = [
     requiresDocument: true,
     requiresLayer: false,
     destructive: false,
-    handler: async ({ executeModal }) =>
-      executeModal('Rotate Canvas 90° CW', async ({ app }) => {
-        await app.activeDocument.rotate(90);
-      }),
+    handler: async ({ executeModal, context }) => {
+      const expectedDocId = context && isValidDocumentId(context.documentId) ? context.documentId : null;
+      return executeModal('Rotate Canvas 90° CW', async ({ app }) => {
+        const doc = requireVerifiedActiveDocument(app, expectedDocId);
+        await doc.rotate(90);
+      });
+    },
   },
   {
     id: 'doc.rotate90CCW',
@@ -95,10 +174,13 @@ const documentCommands = [
     requiresDocument: true,
     requiresLayer: false,
     destructive: false,
-    handler: async ({ executeModal }) =>
-      executeModal('Rotate Canvas 90° CCW', async ({ app }) => {
-        await app.activeDocument.rotate(-90);
-      }),
+    handler: async ({ executeModal, context }) => {
+      const expectedDocId = context && isValidDocumentId(context.documentId) ? context.documentId : null;
+      return executeModal('Rotate Canvas 90° CCW', async ({ app }) => {
+        const doc = requireVerifiedActiveDocument(app, expectedDocId);
+        await doc.rotate(-90);
+      });
+    },
   },
   {
     id: 'doc.flipHorizontal',
@@ -111,15 +193,8 @@ const documentCommands = [
     requiresDocument: true,
     requiresLayer: false,
     destructive: false,
-    handler: async ({ playDescriptors }) =>
-      playDescriptors('Flip Canvas Horizontal', [
-        {
-          _obj: 'flip',
-          _target: [{ _ref: 'document', _enum: 'ordinal', _value: 'first' }],
-          axis: { _enum: 'orientation', _value: 'horizontal' },
-          _options: { dialogOptions: 'dontDisplay' },
-        },
-      ]),
+    handler: async (helpers) =>
+      flipActiveCanvas(helpers, 'horizontal', 'Flip Canvas Horizontal'),
   },
   {
     id: 'doc.flipVertical',
@@ -132,15 +207,8 @@ const documentCommands = [
     requiresDocument: true,
     requiresLayer: false,
     destructive: false,
-    handler: async ({ playDescriptors }) =>
-      playDescriptors('Flip Canvas Vertical', [
-        {
-          _obj: 'flip',
-          _target: [{ _ref: 'document', _enum: 'ordinal', _value: 'first' }],
-          axis: { _enum: 'orientation', _value: 'vertical' },
-          _options: { dialogOptions: 'dontDisplay' },
-        },
-      ]),
+    handler: async (helpers) =>
+      flipActiveCanvas(helpers, 'vertical', 'Flip Canvas Vertical'),
   },
   {
     id: 'doc.newGuideLayout',

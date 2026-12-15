@@ -1,6 +1,17 @@
-# Changelog — ZAU Console for Adobe Photoshop
+# Changelog — Quiet Trigger by VAYRO
 
 All notable changes to **Quiet Trigger by VAYRO** (formerly *ZAU Console*) are documented in this file.
+
+## [3.0.0-rc.7] — 2026-12-15 (Public Preview Prerelease)
+
+> **Public Preview**: Distributed as a GitHub Prerelease with downloadable unsigned binaries (`VAYRO-Quiet-Trigger-Setup-3.0.0-x64.exe`, `VAYRO-Quiet-Trigger-Photoshop-3.0.0.ccx`, and `checksums.txt`). Stable [v2.1.0](https://github.com/vayrodev/vayro-quiet-trigger/releases/tag/v2.1.0) remains the latest stable release. Live Adobe Photoshop UXP host validation, real Undo, live Persian OS/IME typing, full 90-minute soak completion, isolated VM installer lifecycle testing, Photoshop 24.x compatibility, and Authenticode code signing remain incomplete.
+
+### Highlights
+- **Typed Command Parser & Bilingual Persian/English Input**: Added strict typed command parsing (`opacity`, `fill`, `blur`, `feather`, `rename`), `@layer` and `#doc` targeting, Persian/Arabic digit normalization, quoted target names, and explicit rejection of out-of-range or malformed parameters before dispatch.
+- **Duplicate-Layer Ambiguity & Stale-Target Protection**: Requires explicit path selection on duplicate layer names (e.g., `Brand / Footer / Logo`), adds `operationId` deduplication in `commandExecutor.js`, and blocks stale-target submission during the search debounce window.
+- **Resident C# WPF Companion (`companion/tray/ResidentPalette.cs`)**: Added an event-driven resident WPF palette with Aurora Theme Studio, 6 theme presets, custom themes, Favorites, Recent history, Actions, Personal Commands, Repeat Last Command, and `Tab` target pinning while keeping the PowerShell palette (`quiet-trigger-palette.ps1`) as a reversible fallback.
+- **Settings Quick Guide Fixes (`settingsUI.js`)**: Fixed `#zauShowQuickGuide` close callback (`_onClose()`/`hide()`), added `Enter`/`Space` keyboard activation, and added rollback with inline status feedback (`#zauGuideStatusMsg`) on storage write failure.
+- **Automated Verification**: Expanded automated Node unit & integration suite to `86/86` passing tests, plus `8/8` isolated Settings Quick Guide handler checks and `7/7` isolated WPF event-handler checks.
 
 ## [2.1.0] — 2026-11-21 (VAYRO — Quiet Trigger Product Rebranding & Windows Installer)
 

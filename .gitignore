@@ -1,8 +1,14 @@
 # Dependencies & Build Staging
 node_modules/
+dist/
 installer/stage/
 installer/build/
 build-verify/
+
+# Compiled & Packaged Artifacts (source-only repository policy)
+*.exe
+*.dll
+*.ccx
 
 # Logs, Temp & Local Credentials (NEVER commit)
 *.log
@@ -12,6 +18,8 @@ zau-console-state.json
 helper-settings.json
 theme.json
 zau-theme.json
+dev-qa-autorun.json
+QT-RUN-*.json
 .env
 .env.*
 

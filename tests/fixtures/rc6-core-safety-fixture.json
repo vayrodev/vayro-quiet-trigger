@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "queryCases": [
+    {
+      "id": "Q01",
+      "query": "opacity 0",
+      "expectedAction": "opacity",
+      "value": 0
+    },
+    {
+      "id": "Q02",
+      "query": "opacity 100",
+      "expectedAction": "opacity",
+      "value": 100
+    },
+    {
+      "id": "Q03",
+      "query": "op 35%",
+      "expectedAction": "opacity",
+      "value": 35
+    },
+    {
+      "id": "Q04",
+      "query": "شفافیت ۳۵٪",
+      "expectedAction": "opacity",
+      "value": 35
+    },
+    {
+      "id": "Q05",
+      "query": "شفافیت ٣٥",
+      "expectedAction": "opacity",
+      "value": 35
+    },
+    {
+      "id": "Q06",
+      "query": "فیل ۷۰",
+      "expectedAction": "fill",
+      "value": 70
+    },
+    {
+      "id": "Q07",
+      "query": "blur 0.1",
+      "expectedAction": "gaussianBlur",
+      "value": 0.1
+    },
+    {
+      "id": "Q08",
+      "query": "blur 250",
+      "expectedAction": "gaussianBlur",
+      "value": 250
+    },
+    {
+      "id": "Q09",
+      "query": "gb 2.5px",
+      "expectedAction": "gaussianBlur",
+      "value": 2.5
+    },
+    {
+      "id": "Q10",
+      "query": "تاری ۲٫۵",
+      "expectedAction": "gaussianBlur",
+      "value": 2.5
+    },
+    {
+      "id": "Q11",
+      "query": "بلور ٢٫٥",
+      "expectedAction": "gaussianBlur",
+      "value": 2.5
+    },
+    {
+      "id": "Q12",
+      "query": "@\"Logo 35\" rename \"Brand 01\"",
+      "expectedAction": "rename",
+      "target": "Logo 35",
+      "value": "Brand 01"
+    }
+  ],
+  "rejectCases": [
+    {
+      "id": "R01",
+      "query": "opacity 120"
+    },
+    {
+      "id": "R02",
+      "query": "opacity -1"
+    },
+    {
+      "id": "R03",
+      "query": "blur 0"
+    },
+    {
+      "id": "R04",
+      "query": "blur 2..5"
+    },
+    {
+      "id": "R05",
+      "query": "fill 20px"
+    },
+    {
+      "id": "R06",
+      "query": "@\"Main Logo"
+    },
+    {
+      "id": "R07",
+      "query": "@logo feather 5"
+    },
+    {
+      "id": "R08",
+      "query": "شفافیت ۱۰۱"
+    }
+  ],
+  "interactionCases": [
+    {
+      "id": "I01",
+      "query": "@logo opacity 35",
+      "name": "Logo",
+      "events": [
+        "submitAmbiguous",
+        "chooseFooter",
+        "submit",
+        "undo"
+      ],
+      "editsBeforeChoice": 0,
+      "editsBeforeUndo": 1,
+      "afterSubmit": [
+        100,
+        35
+      ],
+      "afterUndo": [
+        100,
+        100
+      ]
+    },
+    {
+      "id": "I02",
+      "query": "@لوگو شفافیت ۳۵",
+      "name": "لوگو",
+      "events": [
+        "submitAmbiguous",
+        "chooseFooter",
+        "submit",
+        "undo"
+      ],
+      "editsBeforeChoice": 0,
+      "editsBeforeUndo": 1,
+      "afterSubmit": [
+        100,
+        35
+      ],
+      "afterUndo": [
+        100,
+        100
+      ]
+    },
+    {
+      "id": "I03",
+      "query": "@logo opacity 35",
+      "name": "Logo",
+      "events": [
+        "chooseFooter",
+        "deleteFooterInFixture",
+        "submit"
+      ],
+      "commandEdits": 0
+    },
+    {
+      "id": "I04",
+      "query": "@لوگو شفافیت ۳۵",
+      "name": "لوگو",
+      "events": [
+        "chooseFooter",
+        "switchDocumentInFixture",
+        "submit"
+      ],
+      "commandEdits": 0
+    },
+    {
+      "id": "I05",
+      "query": "@logo opacity 35",
+      "name": "Logo",
+      "events": [
+        "chooseFooter",
+        "changeQueryToPendingGeneration",
+        "submitImmediately"
+      ],
+      "commandEdits": 0
+    },
+    {
+      "id": "I06",
+      "query": "شفافیت ۳۵",
+      "events": [
+        "startComposition",
+        "enterDuringComposition"
+      ],
+      "commandEdits": 0
+    },
+    {
+      "id": "I07",
+      "query": "opacity 35",
+      "events": [
+        "submit",
+        "duplicateSameOperationWhilePending",
+        "complete",
+        "duplicateSameOperationAfterSuccess"
+      ],
+      "commandEdits": 1
+    },
+    {
+      "id": "I08",
+      "query": "opacity 35",
+      "events": [
+        "submit",
+        "loseAcknowledgement",
+        "reconnect"
+      ],
+      "maxCommandEdits": 1,
+      "automaticRetries": 0,
+      "unconfirmedSuccessAllowed": false
+    }
+  ]
+}

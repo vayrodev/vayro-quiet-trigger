@@ -8,6 +8,8 @@
  */
 'use strict';
 
+const { resolveAndValidateLiveTarget, withSingleHistory } = require('../core/targetOperations.js');
+
 function makeFilterCommand({
   id,
   name,
@@ -40,6 +42,15 @@ function makeFilterCommand({
       if (commandID) {
         return performMenuCommand(commandID, name);
       }
+      if (filterObj) {
+        try {
+          return await runFilterDialog(filterObj, name, defaultParams || {});
+        } catch (err) {
+          const isCancel = err && (err.code === -128 || err.number === -128 || /cancel/i.test(err.message || ''));
+          if (isCancel || !menuTitle) throw err;
+          return performMenuByTitle(menuTitle, name);
+        }
+      }
       if (menuTitle) {
         return performMenuByTitle(menuTitle, name);
       }
@@ -52,16 +63,119 @@ function makeFilterCommand({
 }
 
 const filterCommands = [
-  makeFilterCommand({
-    id: 'filter.gaussianBlur',
-    name: 'Gaussian Blur',
-    subcategory: 'BLUR',
-    filterObj: 'gaussianBlur',
-    defaultParams: { radius: { _unit: 'pixelsUnit', _value: 4 } },
-    description: 'Apply smooth Gaussian Blur to the active layer.',
-    keywords: ['blur', 'gaussian', 'soften', 'smooth', 'defocus'],
-    aliases: ['gblur', 'blur filter', 'بلور', 'محو گوسی'],
-  }),
+  {
+    ...makeFilterCommand({
+      id: 'filter.gaussianBlur',
+      name: 'Gaussian Blur',
+      subcategory: 'BLUR',
+      filterObj: 'gaussianBlur',
+      defaultParams: { radius: { _unit: 'pixelsUnit', _value: 4 } },
+      description: 'Apply smooth Gaussian Blur to the active layer (or type "blur 2.5" for instant px blur).',
+      keywords: ['blur', 'gaussian', 'soften', 'smooth', 'defocus'],
+      aliases: ['gblur', 'blur filter', 'بلور', 'تاری', 'محو گوسی'],
+    }),
+    handler: async ({ executeModal, runFilterDialog, typedArgs, target }) => {
+      // Preserve existing interactive dialog when invoked without typed argument
+      if (!typedArgs || typeof typedArgs.value !== 'number') {
+        return runFilterDialog('gaussianBlur', 'Gaussian Blur', {
+          radius: { _unit: 'pixelsUnit', _value: 4 },
+        });
+      }
+      const radius = typedArgs.value;
+      if (!Number.isFinite(radius) || radius < 0.1 || radius > 250) {
+        throw new Error('Gaussian Blur radius must be between 0.1 and 250 px.');
+      }
+      return executeModal(`Gaussian Blur (${radius}px)`, async ({ app, action, executionContext }) => {
+        const check = resolveAndValidateLiveTarget(app, target, {
+          requiresLayer: true,
+          requiresUnlockedLayer: true,
+          allowedLayerKinds: ['pixel', 'smartObject'],
+          unsupportedColorModes: ['bitmap', 'indexed'],
+        });
+        if (!check.ok) {
+          const err = new Error(check.error);
+          err.code = check.code;
+          err.stale = Boolean(check.stale);
+          throw err;
+        }
+        return withSingleHistory(executionContext, check.doc.id, `Gaussian Blur (${radius}px)`, async () => {
+          const priorActiveIds = Array.isArray(check.doc.activeLayers)
+            ? check.doc.activeLayers.map((l) => l && l.id).filter((id) => typeof id === 'number')
+            : [];
+          const needsTempSelect = Boolean(
+            target &&
+            typeof target.layerId === 'number' &&
+            (priorActiveIds.length !== 1 || priorActiveIds[0] !== check.layer.id)
+          );
+
+          try {
+            if (typeof check.layer.applyGaussianBlur === 'function') {
+              await check.layer.applyGaussianBlur(radius);
+            } else if (action && typeof action.batchPlay === 'function') {
+              if (needsTempSelect) {
+                await action.batchPlay(
+                  [
+                    {
+                      _obj: 'select',
+                      _target: [{ _ref: 'layer', _id: check.layer.id }],
+                      makeVisible: false, // Keep hidden layers hidden
+                      _options: { dialogOptions: 'dontDisplay' },
+                    },
+                  ],
+                  { synchronousExecution: false }
+                );
+              }
+              const res = await action.batchPlay(
+                [
+                  {
+                    _obj: 'gaussianBlur',
+                    radius: { _unit: 'pixelsUnit', _value: radius },
+                    _options: { dialogOptions: 'dontDisplay' },
+                  },
+                ],
+                { synchronousExecution: false }
+              );
+              if (Array.isArray(res)) {
+                const errEntry = res.find((r) => r && r._obj === 'error');
+                if (errEntry) {
+                  const err = new Error(errEntry.message || 'Gaussian Blur failed in Photoshop.');
+                  if (typeof errEntry.result === 'number') err.code = errEntry.result;
+                  throw err;
+                }
+              }
+            } else {
+              throw new Error('Gaussian Blur API is unavailable in this Photoshop version.');
+            }
+          } finally {
+            if (needsTempSelect && priorActiveIds.length > 0 && action && typeof action.batchPlay === 'function') {
+              try {
+                await action.batchPlay(
+                  [
+                    {
+                      _obj: 'select',
+                      _target: priorActiveIds.map((id) => ({ _ref: 'layer', _id: id })),
+                      makeVisible: false,
+                      _options: { dialogOptions: 'dontDisplay' },
+                    },
+                  ],
+                  { synchronousExecution: false }
+                );
+              } catch (_) {
+                // Best-effort restore of prior layer selection
+              }
+            }
+          }
+
+          return {
+            layerId: check.layer.id,
+            layerName: check.layer.name,
+            value: radius,
+            unit: 'px',
+          };
+        });
+      });
+    },
+  },
   makeFilterCommand({
     id: 'filter.motionBlur',
     name: 'Motion Blur',

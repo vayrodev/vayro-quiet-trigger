@@ -9,13 +9,34 @@
 'use strict';
 
 class BridgeClient {
-  constructor({ onExecuteCommand, onFocusSearch, onGetCatalog, onThemeUpdate, onToggleFavorite, onStatusChange }) {
+  constructor({
+    onExecuteCommand,
+    onFocusSearch,
+    onGetCatalog,
+    onGetContextSnapshot,
+    onGetTargets,
+    onSelectTarget,
+    onRefreshActions,
+    onRepeatLast,
+    onThemeUpdate,
+    onToggleFavorite,
+    onStatusChange,
+    onBeforeReconnect,
+    reconnectDelayMs,
+  }) {
     this._onExecuteCommand = onExecuteCommand;
     this._onFocusSearch = onFocusSearch;
     this._onGetCatalog = onGetCatalog;
+    this._onGetContextSnapshot = onGetContextSnapshot || null;
+    this._onGetTargets = onGetTargets || null;
+    this._onSelectTarget = onSelectTarget || null;
+    this._onRefreshActions = onRefreshActions || null;
+    this._onRepeatLast = onRepeatLast || null;
     this._onThemeUpdate = onThemeUpdate;
     this._onToggleFavorite = onToggleFavorite;
     this._onStatusChange = onStatusChange || (() => {});
+    this._onBeforeReconnect = typeof onBeforeReconnect === 'function' ? onBeforeReconnect : null;
+    this._reconnectDelayMs = typeof reconnectDelayMs === 'number' && reconnectDelayMs >= 10 ? reconnectDelayMs : 5000;
     this._ws = null;
     this._reconnectTimer = null;
     this._enabled = false;
@@ -144,25 +165,123 @@ class BridgeClient {
   _scheduleReconnect() {
     if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
     if (!this._enabled) return;
-    this._reconnectTimer = setTimeout(() => {
+    this._reconnectTimer = setTimeout(async () => {
       this._reconnectTimer = null;
+      if (!this._enabled) return;
+      if (this._onBeforeReconnect) {
+        try {
+          const refreshed = await this._onBeforeReconnect();
+          if (refreshed && typeof refreshed === 'object') {
+            if (typeof refreshed.token === 'string' && refreshed.token.trim()) {
+              this._token = refreshed.token.trim();
+            }
+            if (typeof refreshed.port === 'number' && refreshed.port >= 1024 && refreshed.port <= 65535) {
+              this._port = refreshed.port;
+            }
+            if (refreshed.enabled === false) {
+              this._enabled = false;
+              this._setStatus('disabled', null);
+              return;
+            }
+          }
+        } catch (_) {
+          // Proceed with current token if pairing refresh fails transiently
+        }
+      }
       this._connect();
-    }, 5000);
+    }, this._reconnectDelayMs);
   }
 
   async _handleMessage(msg) {
     if (!msg || typeof msg.type !== 'string') return;
 
     if (msg.type === 'execute' && msg.commandId) {
+      if (
+        typeof msg.protocolVersion === 'number' &&
+        msg.protocolVersion < 3 &&
+        (msg.target || msg.typedArgs)
+      ) {
+        this._send({
+          type: 'executeResult',
+          requestId: msg.requestId || null,
+          operationId: msg.operationId || null,
+          commandId: msg.commandId,
+          result: {
+            ok: false,
+            incompatibleVersion: true,
+            error: `Incompatible companion protocol v${msg.protocolVersion}. Upgrade companion to v3.0.0 for targeted/typed commands.`,
+          },
+        });
+        return;
+      }
       const res = await this._onExecuteCommand(msg.commandId, {
         inputValue: msg.inputValue,
+        typedArgs: msg.typedArgs || null,
+        target: msg.target || null,
+        operationId: msg.operationId || null,
+        contextRevision: msg.contextRevision,
+        protocolVersion: typeof msg.protocolVersion === 'number' ? msg.protocolVersion : null,
         skipConfirmation: Boolean(msg.skipConfirmation),
       });
       this._send({
         type: 'executeResult',
         requestId: msg.requestId || null,
+        operationId: msg.operationId || null,
         commandId: msg.commandId,
         result: res,
+      });
+      this.pushContext();
+    } else if (msg.type === 'getTargets') {
+      let result = { ok: false, error: 'Target index handler unavailable.' };
+      if (typeof this._onGetTargets === 'function') {
+        result = await this._onGetTargets({
+          kind: msg.kind || 'layer',
+          query: msg.query || '',
+          filters: msg.filters || null,
+          refresh: Boolean(msg.refresh),
+          limit: msg.limit,
+        });
+      }
+      this._send({
+        type: 'targetsResult',
+        requestId: msg.requestId || null,
+        result,
+      });
+    } else if (msg.type === 'selectTarget') {
+      let result = { ok: false, error: 'Target selection handler unavailable.' };
+      if (typeof this._onSelectTarget === 'function') {
+        result = await this._onSelectTarget({
+          kind: msg.kind,
+          documentId: msg.documentId,
+          layerId: msg.layerId,
+        });
+      }
+      this._send({
+        type: 'selectTargetResult',
+        requestId: msg.requestId || null,
+        result,
+      });
+      this.pushContext();
+    } else if (msg.type === 'refreshActions') {
+      let result = { ok: false, count: 0 };
+      if (typeof this._onRefreshActions === 'function') {
+        result = await this._onRefreshActions();
+      }
+      this._send({
+        type: 'refreshActionsResult',
+        requestId: msg.requestId || null,
+        result,
+      });
+      this.pushCatalog();
+    } else if (msg.type === 'repeatLast') {
+      let result = { ok: false, error: 'Repeat handler unavailable.' };
+      if (typeof this._onRepeatLast === 'function') {
+        result = await this._onRepeatLast();
+      }
+      this._send({
+        type: 'repeatLastResult',
+        requestId: msg.requestId || null,
+        result,
       });
       this.pushContext();
     } else if (msg.type === 'focusSearch') {
@@ -190,18 +309,34 @@ class BridgeClient {
     }
   }
 
+  pushSettings(settings) {
+    if (!this._ws || this._ws.readyState !== 1) {
+      return { dispatched: false, connected: false };
+    }
+    this._send({
+      type: 'settingsUpdate',
+      settings: settings && typeof settings === 'object' ? settings : {},
+    });
+    return { dispatched: true, connected: true };
+  }
+
   pushTheme(theme, savedCustomThemes) {
-    if (!this._ws || this._ws.readyState !== 1) return;
+    if (!this._ws || this._ws.readyState !== 1) {
+      return { dispatched: false, connected: false };
+    }
     this._send({
       type: 'themeUpdate',
       theme,
       savedCustomThemes,
     });
+    return { dispatched: true, connected: true };
   }
 
   pushContext() {
     if (!this._ws || this._ws.readyState !== 1) return;
-    const payload = typeof this._onGetCatalog === 'function' ? this._onGetCatalog() : {};
+    const payload = typeof this._onGetContextSnapshot === 'function'
+      ? this._onGetContextSnapshot()
+      : (typeof this._onGetCatalog === 'function' ? this._onGetCatalog() : {});
     this._send({
       type: 'contextUpdate',
       favorites: payload.favorites || [],

@@ -147,6 +147,10 @@ const VALID_SURFACE_STYLES = Object.freeze(['frosted', 'translucent', 'solid', '
 const VALID_CORNER_RADII = Object.freeze([12, 16, 20, 24]);
 const VALID_DENSITIES = Object.freeze(['compact', 'comfortable', 'spacious']);
 const VALID_APPEARANCES = Object.freeze(['dark', 'light', 'auto']);
+const SAFE_FONT_FAMILY_RE = /^[a-zA-Z0-9 ,._-]+$/;
+const DEFAULT_MAX_CUSTOM_THEMES = 12;
+const HARD_MAX_CUSTOM_THEMES = 200;
+const RECOVERY_SAFETY_CAP = 5000;
 
 const QUICK_SWATCHES = Object.freeze([
   '#4EA5FF', '#8B5CF6', '#EC69B9', '#FF454F', '#FF813D', '#FFC05A',
@@ -236,7 +240,7 @@ function sanitizeTheme(raw) {
 
   const presetKey = raw.preset === 'custom' || THEME_PRESETS[raw.preset] ? raw.preset : base.preset;
 
-  return {
+  const sanitized = {
     version: THEME_SCHEMA_VERSION,
     preset: presetKey,
     customName: typeof raw.customName === 'string' ? raw.customName.trim().slice(0, 40) : '',
@@ -257,6 +261,266 @@ function sanitizeTheme(raw) {
     density: pickEnum(raw.density, VALID_DENSITIES, base.density),
     appearance: pickEnum(raw.appearance, VALID_APPEARANCES, base.appearance),
   };
+
+  // Preserve optional validated custom text/typography tokens when explicitly provided
+  const optTextColor = normalizeHexColor(raw.textColor);
+  if (optTextColor) sanitized.textColor = optTextColor;
+  const optTextMuted = normalizeHexColor(raw.textMuted);
+  if (optTextMuted) sanitized.textMuted = optTextMuted;
+  const optTextDim = normalizeHexColor(raw.textDim);
+  if (optTextDim) sanitized.textDim = optTextDim;
+
+  if (typeof raw.fontFamily === 'string') {
+    const cleanFont = raw.fontFamily.trim().slice(0, 64);
+    if (cleanFont && SAFE_FONT_FAMILY_RE.test(cleanFont)) {
+      sanitized.fontFamily = cleanFont;
+    }
+  }
+
+  if (raw.fontScale !== undefined && raw.fontScale !== null && raw.fontScale !== '') {
+    const scaleNum = Number(raw.fontScale);
+    if (Number.isFinite(scaleNum)) {
+      sanitized.fontScale = Math.round(Math.max(0.8, Math.min(1.4, scaleNum)) * 100) / 100;
+    }
+  }
+
+  return sanitized;
+}
+
+/**
+ * Allocates a collision-free custom theme ID (<= 64 chars) that never collides
+ * with reserved explicit IDs or already-allocated IDs.
+ */
+function allocateSuffixId(baseId, reservedIds, allocatedIds) {
+  let n = 2;
+  while (true) {
+    const suffix = `_${n}`;
+    const candidate = `${baseId.slice(0, Math.max(1, 64 - suffix.length))}${suffix}`;
+    if (!reservedIds.has(candidate) && !allocatedIds.has(candidate)) {
+      return candidate;
+    }
+    n += 1;
+  }
+}
+
+function allocateMissingId(reservedIds, allocatedIds, startCounter) {
+  let n = startCounter;
+  while (true) {
+    const candidate = `custom_${n}`;
+    if (!reservedIds.has(candidate) && !allocatedIds.has(candidate)) {
+      return { id: candidate, nextCounter: n + 1 };
+    }
+    n += 1;
+  }
+}
+
+/**
+ * Core two-pass custom theme list analyzer (DATA-001 & DATA-004).
+ * Computes exact valid, duplicate, malformed, and overflow counts across the
+ * full input without silently hiding items beyond HARD_MAX_CUSTOM_THEMES.
+ */
+function analyzeCustomThemeList(list, options = {}) {
+  const inputCount = Array.isArray(list) ? list.length : 0;
+  if (!Array.isArray(list)) {
+    return {
+      themes: [],
+      inputCount: 0,
+      malformedCount: 0,
+      duplicateCount: 0,
+      validUniqueCount: 0,
+    };
+  }
+
+  const preserveOversized = Boolean(options.preserveOversized);
+  const explicitCap =
+    typeof options.maxItems === 'number' && Number.isFinite(options.maxItems) && options.maxItems > 0
+      ? Math.floor(options.maxItems)
+      : null;
+  const processingCap = preserveOversized
+    ? RECOVERY_SAFETY_CAP
+    : (explicitCap ? Math.min(explicitCap, RECOVERY_SAFETY_CAP) : RECOVERY_SAFETY_CAP);
+
+  // Pass 1: Reserve all valid explicit normalized IDs so generated IDs never collide with them
+  const reservedExplicitIds = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    if (typeof item.id === 'string' && item.id.trim()) {
+      reservedExplicitIds.add(item.id.trim().slice(0, 64));
+    }
+  }
+
+  // Pass 2: Sanitize entries and assign deterministic, collision-free IDs
+  const out = [];
+  const allocatedIds = new Set();
+  const signaturesByBaseId = new Map();
+  let missingCounter = 1;
+  let malformedCount = 0;
+  let duplicateCount = 0;
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      malformedCount += 1;
+      continue;
+    }
+
+    const nested = item.theme && typeof item.theme === 'object' && !Array.isArray(item.theme)
+      ? item.theme
+      : null;
+    const mergedRaw = nested ? { ...item, ...nested } : item;
+    const clean = sanitizeTheme(mergedRaw);
+
+    const rawName = typeof item.name === 'string' && item.name.trim()
+      ? item.name.trim()
+      : clean.customName || `Custom ${out.length + 1}`;
+    const name = rawName.slice(0, 40);
+    const savedAt = typeof item.savedAt === 'string' && item.savedAt.trim()
+      ? item.savedAt.trim().slice(0, 40)
+      : null;
+
+    const cleanTheme = { ...clean, preset: 'custom', customName: name };
+    const signature = JSON.stringify({ name, theme: cleanTheme, savedAt });
+
+    const hasExplicitId = typeof item.id === 'string' && item.id.trim().length > 0;
+    let id;
+
+    if (hasExplicitId) {
+      const explicitId = item.id.trim().slice(0, 64);
+      const existingSigs = signaturesByBaseId.get(explicitId);
+      if (existingSigs && existingSigs.has(signature)) {
+        // Exact duplicate of an already preserved entry -> safe deduplication (no data lost)
+        duplicateCount += 1;
+        continue;
+      }
+      if (!allocatedIds.has(explicitId)) {
+        id = explicitId;
+      } else {
+        // Distinct theme colliding on explicit ID or after 64-char truncation -> preserve both!
+        id = allocateSuffixId(explicitId, reservedExplicitIds, allocatedIds);
+      }
+      if (!signaturesByBaseId.has(explicitId)) {
+        signaturesByBaseId.set(explicitId, new Set());
+      }
+      signaturesByBaseId.get(explicitId).add(signature);
+    } else {
+      const alloc = allocateMissingId(reservedExplicitIds, allocatedIds, missingCounter);
+      id = alloc.id;
+      missingCounter = alloc.nextCounter;
+    }
+
+    allocatedIds.add(id);
+
+    const entry = {
+      id,
+      name,
+      theme: cleanTheme,
+    };
+    if (savedAt) {
+      entry.savedAt = savedAt;
+    }
+    out.push(entry);
+
+    if (out.length >= processingCap) break;
+  }
+
+  return {
+    themes: out,
+    inputCount,
+    malformedCount,
+    duplicateCount,
+    validUniqueCount: out.length,
+  };
+}
+
+/**
+ * Unwraps and sanitizes saved custom theme entries across wrapped ({ id, name, theme }),
+ * flat legacy ({ id, name, accentPrimary, ... }), and hybrid formats while stripping
+ * any unexpected or credential properties.
+ *
+ * Pass `{ preserveOversized: true }` when loading existing persisted storage so
+ * oversized historical user data remains recoverable without silent deletion.
+ */
+function sanitizeCustomThemes(list, maxItemsOrOptions = null) {
+  if (!Array.isArray(list)) return [];
+  const opts =
+    maxItemsOrOptions && typeof maxItemsOrOptions === 'object'
+      ? maxItemsOrOptions
+      : { maxItems: typeof maxItemsOrOptions === 'number' ? maxItemsOrOptions : null };
+  const analyzed = analyzeCustomThemeList(list, opts);
+  if (opts.preserveOversized) {
+    return analyzed.themes;
+  }
+  const cap =
+    typeof opts.maxItems === 'number' && Number.isFinite(opts.maxItems) && opts.maxItems > 0
+      ? Math.min(Math.floor(opts.maxItems), HARD_MAX_CUSTOM_THEMES)
+      : HARD_MAX_CUSTOM_THEMES;
+  return analyzed.themes.slice(0, cap);
+}
+
+/**
+ * Validates an incoming custom theme list against both the soft UI limit (12)
+ * and the hard resource-safety limit (200).
+ *
+ * Overflow policy (DATA-004):
+ * - Lists exceeding hardLimit are REJECTED (ok: false, rejected: true, themes: [])
+ *   rather than silently truncated, so callers preserve previously valid themes intact.
+ * - Reports exact accepted, rejected, duplicate, malformed, and overflow counts.
+ * - Never claims all themes were preserved when overflow occurred.
+ */
+function validateCustomThemeList(list, options = {}) {
+  const softLimit =
+    typeof options.softLimit === 'number' && options.softLimit > 0
+      ? Math.floor(options.softLimit)
+      : DEFAULT_MAX_CUSTOM_THEMES;
+  const hardLimit =
+    typeof options.hardLimit === 'number' && options.hardLimit > 0
+      ? Math.floor(options.hardLimit)
+      : HARD_MAX_CUSTOM_THEMES;
+
+  const analyzed = analyzeCustomThemeList(list, { preserveOversized: true });
+  const totalValid = analyzed.validUniqueCount;
+  const overflowCount = Math.max(0, totalValid - hardLimit);
+  const overflowed = overflowCount > 0;
+
+  if (overflowed) {
+    return {
+      ok: false,
+      rejected: true,
+      overflowed: true,
+      overflowCount,
+      themes: [],
+      count: 0,
+      inputCount: analyzed.inputCount,
+      acceptedCount: 0,
+      rejectedCount: totalValid,
+      duplicateCount: analyzed.duplicateCount,
+      malformedCount: analyzed.malformedCount,
+      softLimit,
+      hardLimit,
+      exceedsSoftLimit: true,
+      warning: `Custom theme list contains ${totalValid} unique themes, exceeding the maximum limit of ${hardLimit} (${overflowCount} over limit). Import/sync was rejected so existing themes remain intact without silent truncation.`,
+    };
+  }
+
+  const exceedsSoftLimit = totalValid > softLimit;
+  return {
+    ok: true,
+    rejected: false,
+    overflowed: false,
+    overflowCount: 0,
+    themes: analyzed.themes,
+    count: totalValid,
+    inputCount: analyzed.inputCount,
+    acceptedCount: totalValid,
+    rejectedCount: 0,
+    duplicateCount: analyzed.duplicateCount,
+    malformedCount: analyzed.malformedCount,
+    softLimit,
+    hardLimit,
+    exceedsSoftLimit,
+    warning: exceedsSoftLimit
+      ? `Saved custom theme count (${totalValid}) exceeds the recommended ${softLimit}-theme UI limit; all ${totalValid} valid themes were preserved.`
+      : null,
+  };
 }
 
 function buildCssGradient(theme) {
@@ -276,7 +540,19 @@ function buildCssGradient(theme) {
   return `linear-gradient(${angle}, ${t.accentPrimary} 0%, ${t.accentSecondary} 52%, ${t.accentTertiary} 100%)`;
 }
 
-function computeCssVariables(theme) {
+function detectHostPrefersLight() {
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return Boolean(
+        window.matchMedia('(prefers-color-scheme: light)').matches ||
+        window.matchMedia('(prefers-color-scheme: lightest)').matches
+      );
+    }
+  } catch (_) {}
+  return false;
+}
+
+function computeCssVariables(theme, options = {}) {
   const t = sanitizeTheme(theme);
 
   const glowAlphaMap = { off: 0, low: 0.16, medium: 0.28, high: 0.44 };
@@ -291,14 +567,18 @@ function computeCssVariables(theme) {
   };
   const d = densityMap[t.density];
 
-  const isLight = t.appearance === 'light';
+  const hostPrefersLight =
+    typeof options.hostPrefersLight === 'boolean'
+      ? options.hostPrefersLight
+      : detectHostPrefersLight();
+  const isLight = t.appearance === 'light' || (t.appearance === 'auto' && hostPrefersLight);
   const bgColor = isLight ? '#EEF1F7' : t.background;
   const surfaceColor = isLight ? '#F8FAFD' : t.surface;
   const selectedColor = isLight ? '#E1ECFF' : t.selected;
   const borderColor = isLight ? '#CFD7E6' : t.border;
-  const textColor = isLight ? '#181E2C' : '#EFF3FB';
-  const textMuted = isLight ? '#4E596E' : '#9CA7BD';
-  const textDim = isLight ? '#77839A' : '#6F7B94';
+  const textColor = isLight ? '#181E2C' : (t.textColor || '#EFF3FB');
+  const textMuted = isLight ? '#4E596E' : (t.textMuted || '#9CA7BD');
+  const textDim = isLight ? '#77839A' : (t.textDim || '#6F7B94');
 
   const surfaceHover = isLight
     ? '#E8EEF8'
@@ -316,7 +596,7 @@ function computeCssVariables(theme) {
       ? 'none'
       : `0 0 ${glowSpread} ${hexToRgba(t.glowColor, glowAlpha)}`;
 
-  return {
+  const cssVars = {
     '--zau-bg': bgColor,
     '--zau-surface': surfaceColor,
     '--zau-surface-hover': surfaceHover,
@@ -340,13 +620,18 @@ function computeCssVariables(theme) {
     '--zau-row-py': d.rowPadY,
     '--zau-row-px': d.rowPadX,
     '--zau-tile-size': d.tileSize,
-    '--zau-name-size': d.nameSize,
+    '--zau-name-size': t.fontScale ? `${Math.round(parseFloat(d.nameSize) * t.fontScale * 100) / 100}px` : d.nameSize,
     '--zau-row-gap': d.gap,
     '--zau-surface-highlight':
       t.surfaceStyle === 'frosted' || t.surfaceStyle === 'translucent'
         ? hexToRgba('#FFFFFF', isLight ? 0.55 : 0.06)
         : 'transparent',
   };
+
+  if (t.fontFamily) cssVars['--zau-font-family'] = t.fontFamily;
+  if (t.fontScale) cssVars['--zau-font-scale'] = String(t.fontScale);
+
+  return cssVars;
 }
 
 function getAllPresets() {
@@ -371,6 +656,11 @@ module.exports = {
   hexToRgba,
   createThemeFromPreset,
   sanitizeTheme,
+  allocateSuffixId,
+  sanitizeCustomThemes,
+  validateCustomThemeList,
+  DEFAULT_MAX_CUSTOM_THEMES,
+  HARD_MAX_CUSTOM_THEMES,
   buildCssGradient,
   computeCssVariables,
   getAllPresets,

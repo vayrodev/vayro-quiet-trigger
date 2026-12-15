@@ -19,7 +19,6 @@ const {
   buildCssGradient,
   hexToRgba,
 } = require('../theme/themeSystem.js');
-const { ICONS } = require('./icons.js');
 
 const COLOR_FIELDS = Object.freeze([
   { key: 'accentPrimary', label: 'Primary Accent' },
@@ -40,6 +39,51 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
+function formatThemeActionStatus(action, details = {}) {
+  const saveResult = details.saveResult || { ok: true, durable: true, degraded: false, inMemoryOnly: false };
+  const name = details.name || '';
+  const softWarning = details.softLimitWarning || null;
+  const bridgeDispatched = Boolean(details.bridgeDispatched);
+  const errText = details.error || saveResult.error || 'unknown persistence error';
+
+  let base;
+  if (action === 'saveCustom') {
+    if (!saveResult.ok || saveResult.inMemoryOnly) {
+      base = `Applied "${name}" in memory only — could not save to disk (${errText}).`;
+    } else if (saveResult.degraded) {
+      base = `Saved "${name}" to fallback storage only (primary UXP storage failed).`;
+    } else {
+      base = bridgeDispatched
+        ? `Saved "${name}" locally; update sent to companion.`
+        : `Saved "${name}" locally.`;
+    }
+  } else if (action === 'apply') {
+    if (!saveResult.ok || saveResult.inMemoryOnly) {
+      base = `Theme applied in memory only — could not save to disk (${errText}).`;
+    } else if (saveResult.degraded) {
+      base = 'Theme saved to fallback storage only (primary UXP storage failed).';
+    } else {
+      base = bridgeDispatched
+        ? 'Theme saved locally; update sent to companion.'
+        : 'Theme saved locally.';
+    }
+  } else if (action === 'deleteCustom') {
+    if (!saveResult.ok || saveResult.inMemoryOnly) {
+      base = `Removed custom theme in memory only — could not save to disk (${errText}).`;
+    } else if (saveResult.degraded) {
+      base = 'Deleted custom theme in fallback storage only (primary UXP storage failed).';
+    } else {
+      base = bridgeDispatched
+        ? 'Deleted custom theme locally; update sent to companion.'
+        : 'Deleted custom theme locally.';
+    }
+  } else {
+    base = 'Theme updated.';
+  }
+
+  return softWarning && saveResult.ok ? `${base} ${softWarning}` : base;
+}
+
 class ThemeStudioUI {
   constructor({ storage, onPreviewTheme, onCommitTheme, onCancelTheme }) {
     this._storage = storage;
@@ -50,6 +94,8 @@ class ThemeStudioUI {
     this._activeColorKey = 'accentPrimary';
     this._invalidFields = new Set();
     this._customNameInput = '';
+    this._editingCustomId = null;
+    this._editingCustomOrigName = '';
     this._statusMsg = '';
   }
 
@@ -57,7 +103,138 @@ class ThemeStudioUI {
     this._draft = this._storage.getAuroraTheme();
     this._invalidFields.clear();
     this._customNameInput = this._draft.customName || '';
+    this._editingCustomId = null;
+    this._editingCustomOrigName = '';
     this._statusMsg = '';
+  }
+
+  async _notifyCommit(theme) {
+    if (typeof this._onCommitTheme !== 'function') {
+      return { bridgeDispatched: false };
+    }
+    try {
+      const res = await this._onCommitTheme(theme);
+      return { bridgeDispatched: Boolean(res && res.bridgeDispatched) };
+    } catch (_) {
+      return { bridgeDispatched: false };
+    }
+  }
+
+  async commitSaveCustom() {
+    if (!this._draft) this.beginEdit();
+    if (this._invalidFields.size > 0) {
+      this._statusMsg = 'Fix invalid HEX values before saving.';
+      return { ok: false, error: this._statusMsg };
+    }
+
+    const trimmedName = String(this._customNameInput || '').trim();
+    const explicitId =
+      this._editingCustomId && trimmedName && trimmedName === this._editingCustomOrigName
+        ? this._editingCustomId
+        : null;
+
+    try {
+      const entry = await this._storage.saveCustomTheme(this._customNameInput, this._draft, explicitId);
+      const saveResult = entry.saveResult || this._storage.getLastSaveResult();
+      const commitMeta = await this._notifyCommit(entry.theme);
+
+      this._statusMsg = formatThemeActionStatus('saveCustom', {
+        saveResult,
+        name: entry.name,
+        softLimitWarning: entry.warning || null,
+        bridgeDispatched: commitMeta.bridgeDispatched,
+        error: entry.persistenceWarning || saveResult.error,
+      });
+
+      // Track entry.id even when durable persistence failed (inMemoryOnly) so retrying
+      // the same draft updates the pending in-memory entry idempotently instead of creating a duplicate (DATA-006)
+      if (entry && entry.id) {
+        this._editingCustomId = entry.id;
+        this._editingCustomOrigName = entry.name;
+      }
+      if (saveResult.ok) {
+        this._draft = { ...entry.theme };
+        this._customNameInput = entry.name;
+      }
+      return {
+        ok: Boolean(saveResult.ok),
+        degraded: Boolean(saveResult.degraded),
+        inMemoryOnly: Boolean(saveResult.inMemoryOnly),
+        entry,
+        saveResult,
+      };
+    } catch (err) {
+      // Handle hard-limit errors cleanly without unhandled Promise rejections, preserving draft
+      const message = err && err.message ? err.message : String(err);
+      this._statusMsg = `Could not save custom theme: ${message}`;
+      return { ok: false, error: message };
+    }
+  }
+
+  async commitApplyTheme() {
+    if (!this._draft) this.beginEdit();
+    if (this._invalidFields.size > 0) {
+      this._statusMsg = 'Fix invalid HEX values before applying.';
+      return { ok: false, error: this._statusMsg };
+    }
+
+    try {
+      const saved = await this._storage.setAuroraTheme(this._draft);
+      const saveResult = this._storage.getLastSaveResult();
+      const commitMeta = await this._notifyCommit(saved);
+
+      this._statusMsg = formatThemeActionStatus('apply', {
+        saveResult,
+        bridgeDispatched: commitMeta.bridgeDispatched,
+        error: saveResult.error,
+      });
+
+      if (saveResult.ok) {
+        this._draft = saved;
+      }
+      return {
+        ok: Boolean(saveResult.ok),
+        degraded: Boolean(saveResult.degraded),
+        inMemoryOnly: Boolean(saveResult.inMemoryOnly),
+        theme: saved,
+        saveResult,
+      };
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      this._statusMsg = `Theme applied in memory only — could not save to disk (${message}).`;
+      return { ok: false, inMemoryOnly: true, error: message };
+    }
+  }
+
+  async commitDeleteCustom(cid) {
+    try {
+      const deleted = await this._storage.deleteCustomTheme(cid);
+      if (!deleted) {
+        return { ok: false, deleted: false };
+      }
+      if (this._editingCustomId === cid) {
+        this._editingCustomId = null;
+        this._editingCustomOrigName = '';
+      }
+      const saveResult = this._storage.getLastSaveResult();
+      const commitMeta = await this._notifyCommit(this._storage.getAuroraTheme());
+      this._statusMsg = formatThemeActionStatus('deleteCustom', {
+        saveResult,
+        bridgeDispatched: commitMeta.bridgeDispatched,
+        error: saveResult.error,
+      });
+      return {
+        ok: Boolean(saveResult.ok),
+        deleted: true,
+        degraded: Boolean(saveResult.degraded),
+        inMemoryOnly: Boolean(saveResult.inMemoryOnly),
+        saveResult,
+      };
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      this._statusMsg = `Removed custom theme in memory only — could not save to disk (${message}).`;
+      return { ok: false, deleted: false, inMemoryOnly: true, error: message };
+    }
   }
 
   getDraft() {
@@ -355,6 +532,8 @@ class ThemeStudioUI {
           windowOpacity: this._draft.windowOpacity,
         };
         this._invalidFields.clear();
+        this._editingCustomId = null;
+        this._editingCustomOrigName = '';
         this._statusMsg = `Previewing ${THEME_PRESETS[pid].name} preset`;
         this._emitPreview();
         this.renderInto(container);
@@ -370,6 +549,8 @@ class ThemeStudioUI {
         if (!found) return;
         this._draft = { ...found.theme };
         this._customNameInput = found.name;
+        this._editingCustomId = found.id;
+        this._editingCustomOrigName = found.name;
         this._invalidFields.clear();
         this._statusMsg = `Previewing custom theme "${found.name}"`;
         this._emitPreview();
@@ -381,7 +562,7 @@ class ThemeStudioUI {
       el.addEventListener('click', async (e) => {
         e.stopPropagation();
         const cid = el.getAttribute('data-del-custom');
-        await this._storage.deleteCustomTheme(cid);
+        await this.commitDeleteCustom(cid);
         this.renderInto(container);
       });
     });
@@ -466,18 +647,7 @@ class ThemeStudioUI {
     const saveCustomBtn = container.querySelector('#zauSaveCustomBtn');
     if (saveCustomBtn) {
       saveCustomBtn.addEventListener('click', async () => {
-        if (this._invalidFields.size > 0) {
-          this._statusMsg = 'Fix invalid HEX values before saving.';
-          this.renderInto(container);
-          return;
-        }
-        const entry = await this._storage.saveCustomTheme(this._customNameInput, this._draft);
-        this._draft = { ...entry.theme };
-        this._customNameInput = entry.name;
-        this._statusMsg = `Saved & applied "${entry.name}".`;
-        if (typeof this._onCommitTheme === 'function') {
-          await this._onCommitTheme(this._draft);
-        }
+        await this.commitSaveCustom();
         this.renderInto(container);
       });
     }
@@ -485,17 +655,7 @@ class ThemeStudioUI {
     const applyBtn = container.querySelector('#zauThemeApply');
     if (applyBtn) {
       applyBtn.addEventListener('click', async () => {
-        if (this._invalidFields.size > 0) {
-          this._statusMsg = 'Fix invalid HEX values before applying.';
-          this.renderInto(container);
-          return;
-        }
-        const saved = await this._storage.setAuroraTheme(this._draft);
-        this._draft = saved;
-        this._statusMsg = 'Theme applied & synchronized.';
-        if (typeof this._onCommitTheme === 'function') {
-          await this._onCommitTheme(saved);
-        }
+        await this.commitApplyTheme();
         this.renderInto(container);
       });
     }
@@ -506,6 +666,8 @@ class ThemeStudioUI {
         this._draft = createThemeFromPreset('aurora');
         this._invalidFields.clear();
         this._customNameInput = '';
+        this._editingCustomId = null;
+        this._editingCustomOrigName = '';
         this._statusMsg = 'Reset to Aurora default (click Apply to save).';
         this._emitPreview();
         this.renderInto(container);
@@ -517,6 +679,8 @@ class ThemeStudioUI {
       cancelBtn.addEventListener('click', () => {
         this._draft = null;
         this._invalidFields.clear();
+        this._editingCustomId = null;
+        this._editingCustomOrigName = '';
         if (typeof this._onCancelTheme === 'function') {
           this._onCancelTheme();
         }
@@ -525,4 +689,4 @@ class ThemeStudioUI {
   }
 }
 
-module.exports = { ThemeStudioUI, COLOR_FIELDS };
+module.exports = { ThemeStudioUI, COLOR_FIELDS, formatThemeActionStatus };

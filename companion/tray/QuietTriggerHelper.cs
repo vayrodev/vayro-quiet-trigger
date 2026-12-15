@@ -12,6 +12,8 @@ using System.IO;
 using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -22,8 +24,9 @@ using Microsoft.Win32;
 [assembly: AssemblyDescription("Quiet Trigger by VAYRO — Background Helper & Global Hotkey Service")]
 [assembly: AssemblyCompany("VAYRO")]
 [assembly: AssemblyProduct("Quiet Trigger by VAYRO")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0-rc.5")]
 
 namespace Vayro.QuietTrigger
 {
@@ -35,6 +38,19 @@ namespace Vayro.QuietTrigger
         public const uint MOD_SHIFT = 0x0004;
         public const uint MOD_NOREPEAT = 0x4000;
         public const uint VK_SPACE = 0x20;
+        public const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        public const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        public const uint WINEVENT_SKIPOWNPROCESS = 0x0002;
+
+        public delegate void WinEventDelegate(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime
+        );
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -47,17 +63,77 @@ namespace Vayro.QuietTrigger
 
         [DllImport("user32.dll")]
         public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetWinEventHook(
+            uint eventMin,
+            uint eventMax,
+            IntPtr hmodWinEventProc,
+            WinEventDelegate lpfnWinEventProc,
+            uint idProcess,
+            uint idThread,
+            uint dwFlags
+        );
+
+        [DllImport("user32.dll")]
+        public static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+    }
+
+    internal static class KernelAclHelper
+    {
+        public static Mutex CreateCurrentUserMutex(string name, out bool createdNew)
+        {
+            try
+            {
+                SecurityIdentifier userSid = WindowsIdentity.GetCurrent().User;
+                var sec = new MutexSecurity();
+                sec.AddAccessRule(new MutexAccessRule(userSid, MutexRights.FullControl, AccessControlType.Allow));
+                return new Mutex(true, name, out createdNew, sec);
+            }
+            catch
+            {
+                return new Mutex(true, name, out createdNew);
+            }
+        }
+
+        public static EventWaitHandle CreateCurrentUserEvent(string name)
+        {
+            try
+            {
+                SecurityIdentifier userSid = WindowsIdentity.GetCurrent().User;
+                var sec = new EventWaitHandleSecurity();
+                sec.AddAccessRule(new EventWaitHandleAccessRule(userSid, EventWaitHandleRights.FullControl, AccessControlType.Allow));
+                bool created;
+                return new EventWaitHandle(false, EventResetMode.AutoReset, name, out created, sec);
+            }
+            catch
+            {
+                return new EventWaitHandle(false, EventResetMode.AutoReset, name);
+            }
+        }
     }
 
     internal sealed class HelperConfig
     {
+        public static string CustomDataDir = null;
+        public static int BridgePort = 47821;
+        public static string IpcPrefix = @"Local\VAYRO_QuietTrigger_";
+        public static bool DisableHotkey = false;
+        public static bool DevProfileMode = false;
+
         public string Hotkey = "Ctrl+Alt+Space";
         public bool Paused = false;
+        public string PaletteMode = "resident"; // RC3 default: "resident" (C# WPF <10ms warm); reversible fallback: "powershell"
 
         public static string DataDir
         {
             get
             {
+                if (!string.IsNullOrEmpty(CustomDataDir))
+                {
+                    Directory.CreateDirectory(CustomDataDir);
+                    return CustomDataDir;
+                }
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 string dir = Path.Combine(local, "VAYRO", "Quiet Trigger");
                 Directory.CreateDirectory(dir);
@@ -84,6 +160,12 @@ namespace Vayro.QuietTrigger
                     }
                     Match mP = Regex.Match(json, "\"paused\"\\s*:\\s*(true|false)");
                     if (mP.Success) cfg.Paused = (mP.Groups[1].Value == "true");
+                    Match mM = Regex.Match(json, "\"paletteMode\"\\s*:\\s*\"([^\"]+)\"");
+                    if (mM.Success)
+                    {
+                        string pm = mM.Groups[1].Value.Trim().ToLowerInvariant();
+                        if (pm == "powershell" || pm == "resident") cfg.PaletteMode = pm;
+                    }
                 }
             }
             catch { }
@@ -96,7 +178,8 @@ namespace Vayro.QuietTrigger
             {
                 string json = "{\r\n" +
                     "  \"hotkey\": \"" + Hotkey + "\",\r\n" +
-                    "  \"paused\": " + (Paused ? "true" : "false") + "\r\n" +
+                    "  \"paused\": " + (Paused ? "true" : "false") + ",\r\n" +
+                    "  \"paletteMode\": \"" + PaletteMode + "\"\r\n" +
                     "}\r\n";
                 string tmp = ConfigPath + ".tmp";
                 File.WriteAllText(tmp, json, new UTF8Encoding(false));
@@ -240,7 +323,7 @@ namespace Vayro.QuietTrigger
 
             var lblAbout = new Label
             {
-                Text = "Quiet Trigger by VAYRO  ·  Version 2.1.0\r\n98 Photoshop commands · VAYRO Theme Studio · Authenticated Loopback IPC",
+                Text = "Quiet Trigger by VAYRO  ·  Version 3.0.0\r\n100+ Photoshop commands · Typed Targets · VAYRO Theme Studio · Authenticated Loopback IPC",
                 ForeColor = Color.FromArgb(148, 162, 190),
                 Font = new Font("Segoe UI", 8.5f),
                 Location = new Point(22, 248),
@@ -299,9 +382,12 @@ namespace Vayro.QuietTrigger
         private readonly EventWaitHandle _settingsEvent;
 
         private Process _bridgeProc;
+        private Process _residentProc;
         private Process _paletteProc;
         private volatile bool _exiting;
         private bool _hotkeyRegistered;
+        private IntPtr _foregroundHook = IntPtr.Zero;
+        private NativeMethods.WinEventDelegate _winEventDelegate;
 
         public HelperHostForm(string appDir)
         {
@@ -376,11 +462,11 @@ namespace Vayro.QuietTrigger
             };
             _tray.DoubleClick += (s, e) => LaunchPalette("-Once");
 
-            // IPC wait handles for graceful stop / open from Start Menu / installer / uninstaller
-            _stopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_StopEvent");
-            _openEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_OpenEvent");
-            _studioEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_StudioEvent");
-            _settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\VAYRO_QuietTrigger_SettingsEvent");
+            // SEC-002: Current-user-only DACLs on named IPC wait handles (isolated via HelperConfig.IpcPrefix in dev mode)
+            _stopEvent = KernelAclHelper.CreateCurrentUserEvent(HelperConfig.IpcPrefix + "StopEvent");
+            _openEvent = KernelAclHelper.CreateCurrentUserEvent(HelperConfig.IpcPrefix + "OpenEvent");
+            _studioEvent = KernelAclHelper.CreateCurrentUserEvent(HelperConfig.IpcPrefix + "StudioEvent");
+            _settingsEvent = KernelAclHelper.CreateCurrentUserEvent(HelperConfig.IpcPrefix + "SettingsEvent");
 
             StartSignalListener();
         }
@@ -407,8 +493,52 @@ namespace Vayro.QuietTrigger
         {
             base.OnHandleCreated(e);
             StartBridgeSupervisor();
+            StartResidentSupervisor();
+            StartForegroundWindowHook();
             ApplyHotkeyRegistration();
             UpdateTrayMenuState();
+        }
+
+        private void StartForegroundWindowHook()
+        {
+            if (_foregroundHook != IntPtr.Zero) return;
+            _winEventDelegate = new NativeMethods.WinEventDelegate(OnForegroundWindowChanged);
+            _foregroundHook = NativeMethods.SetWinEventHook(
+                NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                NativeMethods.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero,
+                _winEventDelegate,
+                0,
+                0,
+                NativeMethods.WINEVENT_OUTOFCONTEXT | NativeMethods.WINEVENT_SKIPOWNPROCESS
+            );
+        }
+
+        private void OnForegroundWindowChanged(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime)
+        {
+            if (_exiting) return;
+            try
+            {
+                if (IsPhotoshopForeground())
+                {
+                    // Refresh hotkey setting if updated from UXP Settings (BUG-005)
+                    HelperConfig latest = HelperConfig.Load();
+                    if (!string.Equals(latest.Hotkey, _config.Hotkey, StringComparison.Ordinal))
+                    {
+                        _config.Hotkey = latest.Hotkey;
+                        UpdateTrayMenuState();
+                    }
+                }
+                ApplyHotkeyRegistration();
+            }
+            catch { }
         }
 
         private void StartSignalListener()
@@ -443,6 +573,33 @@ namespace Vayro.QuietTrigger
             t.Start();
         }
 
+        private static bool IsLocalBridgeHealthy()
+        {
+            try
+            {
+                string sessPath = Path.Combine(HelperConfig.DataDir, "bridge-session.json");
+                if (!File.Exists(sessPath)) return false;
+                string raw = File.ReadAllText(sessPath, Encoding.UTF8);
+                Match mTok = Regex.Match(raw, "\"token\"\\s*:\\s*\"([^\"]+)\"");
+                if (!mTok.Success || string.IsNullOrEmpty(mTok.Groups[1].Value)) return false;
+
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + HelperConfig.BridgePort + "/health");
+                req.Method = "GET";
+                req.Proxy = null;
+                req.Timeout = 1200;
+                req.ReadWriteTimeout = 1200;
+                req.Headers["X-ZAU-Token"] = mTok.Groups[1].Value;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                {
+                    return resp.StatusCode == HttpStatusCode.OK;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private void StartBridgeSupervisor()
         {
             var t = new Thread(() =>
@@ -458,20 +615,121 @@ namespace Vayro.QuietTrigger
                             continue;
                         }
 
+                        // BUG-004: Adopt an already-healthy local bridge instead of spin-looping node.exe
+                        if (IsLocalBridgeHealthy())
+                        {
+                            backoffMs = 1000;
+                            Thread.Sleep(5000);
+                            continue;
+                        }
+
+                        string bridgeArgs = "\"" + _bridgeScript + "\" --silent --port " + HelperConfig.BridgePort;
+                        if (HelperConfig.DevProfileMode && !string.IsNullOrEmpty(HelperConfig.CustomDataDir))
+                        {
+                            bridgeArgs += " --data-dir \"" + HelperConfig.CustomDataDir + "\" --no-migration --no-pairing";
+                        }
                         var psi = new ProcessStartInfo
                         {
                             FileName = _nodeExe,
-                            Arguments = "\"" + _bridgeScript + "\" --silent",
+                            Arguments = bridgeArgs,
                             WorkingDirectory = Path.GetDirectoryName(_bridgeScript),
                             CreateNoWindow = true,
                             UseShellExecute = false,
                             WindowStyle = ProcessWindowStyle.Hidden
                         };
-                        _bridgeProc = Process.Start(psi);
-                        if (_bridgeProc != null)
+                        var sw = Stopwatch.StartNew();
+                        Process started = Process.Start(psi);
+                        _bridgeProc = started;
+                        if (started != null)
+                        {
+                            started.WaitForExit();
+                            sw.Stop();
+                            try { started.Dispose(); } catch { }
+                            if (_bridgeProc == started) _bridgeProc = null;
+
+                            // Only reset backoff after >= 30s of healthy runtime
+                            if (sw.ElapsedMilliseconds >= 30000)
+                            {
+                                backoffMs = 1000;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    if (_exiting) break;
+                    Thread.Sleep(backoffMs);
+                    backoffMs = Math.Min(backoffMs * 2, 10000);
+                }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private void StartResidentSupervisor()
+        {
+            var t = new Thread(() =>
+            {
+                int backoffMs = 1000;
+                while (!_exiting)
+                {
+                    try
+                    {
+                        if (!string.Equals(_config.PaletteMode, "resident", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Thread.Sleep(5000);
+                            continue;
+                        }
+                        string residentExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "QuietTriggerResident.exe");
+                        if (!File.Exists(residentExe))
+                        {
+                            Thread.Sleep(5000);
+                            continue;
+                        }
+
+                        // Adopt an already-running resident instance without spawning duplicates
+                        bool alreadyRunning = false;
+                        try
+                        {
+                            using (var existing = EventWaitHandle.OpenExisting(HelperConfig.IpcPrefix + "ResidentShow_v3"))
+                            {
+                                alreadyRunning = (existing != null);
+                            }
+                        }
+                        catch { }
+
+                        if (alreadyRunning)
                         {
                             backoffMs = 1000;
-                            _bridgeProc.WaitForExit();
+                            Thread.Sleep(4000);
+                            continue;
+                        }
+
+                        string resArgs = "--tray-resident";
+                        if (HelperConfig.DevProfileMode && !string.IsNullOrEmpty(HelperConfig.CustomDataDir))
+                        {
+                            resArgs += " --dev-profile \"" + HelperConfig.CustomDataDir + "\" --ipc-prefix \"" + HelperConfig.IpcPrefix + "\"";
+                        }
+                        var psi = new ProcessStartInfo
+                        {
+                            FileName = residentExe,
+                            Arguments = resArgs,
+                            WorkingDirectory = Path.GetDirectoryName(residentExe),
+                            CreateNoWindow = true,
+                            UseShellExecute = false,
+                            WindowStyle = ProcessWindowStyle.Hidden
+                        };
+                        var sw = Stopwatch.StartNew();
+                        Process started = Process.Start(psi);
+                        _residentProc = started;
+                        if (started != null)
+                        {
+                            started.WaitForExit();
+                            sw.Stop();
+                            try { started.Dispose(); } catch { }
+                            if (_residentProc == started) _residentProc = null;
+
+                            if (sw.ElapsedMilliseconds >= 30000)
+                                backoffMs = 1000;
                         }
                     }
                     catch { }
@@ -487,18 +745,35 @@ namespace Vayro.QuietTrigger
 
         private bool IsBridgeRunning()
         {
-            try { return _bridgeProc != null && !_bridgeProc.HasExited; }
-            catch { return false; }
+            try
+            {
+                if (_bridgeProc != null && !_bridgeProc.HasExited) return true;
+            }
+            catch { }
+            return IsLocalBridgeHealthy();
         }
 
         private void ApplyHotkeyRegistration()
         {
+            // ARCH-001: Register global hotkey ONLY while Photoshop.exe is foreground;
+            // unregister immediately when focus moves to any other application (never register when DisableHotkey is set).
+            bool shouldBeRegistered = !HelperConfig.DisableHotkey && !_config.Paused && IsPhotoshopForeground();
+
+            if (!shouldBeRegistered)
+            {
+                if (_hotkeyRegistered)
+                {
+                    NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID);
+                    _hotkeyRegistered = false;
+                }
+                return;
+            }
+
             if (_hotkeyRegistered)
             {
                 NativeMethods.UnregisterHotKey(Handle, HOTKEY_ID);
                 _hotkeyRegistered = false;
             }
-            if (_config.Paused) return;
 
             uint mods = NativeMethods.MOD_CONTROL | NativeMethods.MOD_ALT | NativeMethods.MOD_NOREPEAT;
             if (_config.Hotkey == "Ctrl+Space")
@@ -552,7 +827,58 @@ namespace Vayro.QuietTrigger
         {
             try
             {
-                // Avoid stacking multiple floating palette instances
+                // RC4 Resident C# WPF path (reversible via helper-settings.json "paletteMode": "powershell")
+                // Non-blocking wakeup: StartResidentSupervisor pre-warms QuietTriggerResident.exe so OpenExisting succeeds in <1 ms.
+                string residentExe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "QuietTriggerResident.exe");
+                if (_config.PaletteMode == "resident" && File.Exists(residentExe))
+                {
+                    bool openStudio = extraArgs != null && extraArgs.IndexOf("-OpenStudio", StringComparison.OrdinalIgnoreCase) >= 0;
+                    string evName = openStudio
+                        ? (HelperConfig.IpcPrefix + "ResidentStudio_v3")
+                        : (HelperConfig.IpcPrefix + "ResidentShow_v3");
+                    try
+                    {
+                        using (var ev = EventWaitHandle.OpenExisting(evName))
+                        {
+                            ev.Set();
+                            return;
+                        }
+                    }
+                    catch
+                    {
+                        // Resident still initializing or crashed: launch asynchronously without blocking WndProc
+                        ThreadPool.QueueUserWorkItem(_ =>
+                        {
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo
+                                {
+                                    FileName = residentExe,
+                                    Arguments = "--tray-resident",
+                                    CreateNoWindow = true,
+                                    UseShellExecute = false
+                                });
+                                for (int attempt = 0; attempt < 20; attempt++)
+                                {
+                                    Thread.Sleep(50);
+                                    try
+                                    {
+                                        using (var ev2 = EventWaitHandle.OpenExisting(evName))
+                                        {
+                                            ev2.Set();
+                                            return;
+                                        }
+                                    }
+                                    catch { }
+                                }
+                            }
+                            catch { }
+                        });
+                        return;
+                    }
+                }
+
+                // Reversible PowerShell -Once fallback
                 if (_paletteProc != null && !_paletteProc.HasExited)
                     return;
 
@@ -562,11 +888,12 @@ namespace Vayro.QuietTrigger
                     Environment.GetFolderPath(Environment.SpecialFolder.System),
                     @"WindowsPowerShell\v1.0\powershell.exe"
                 );
+                long hotkeyTicks = Stopwatch.GetTimestamp();
                 var psi = new ProcessStartInfo
                 {
                     FileName = File.Exists(psExe) ? psExe : "powershell.exe",
                     Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File \"" +
-                                _paletteScript + "\" -Hotkey \"" + _config.Hotkey + "\" " + extraArgs,
+                                _paletteScript + "\" -Hotkey \"" + _config.Hotkey + "\" -HotkeyTimestampTicks " + hotkeyTicks + " " + extraArgs,
                     CreateNoWindow = true,
                     UseShellExecute = false,
                     WindowStyle = ProcessWindowStyle.Hidden
@@ -629,7 +956,7 @@ namespace Vayro.QuietTrigger
         private static void CheckForUpdates()
         {
             MessageBox.Show(
-                "Quiet Trigger by VAYRO\r\nInstalled Version: 2.1.0\r\n\r\nQuiet Trigger runs 100% locally and never phones home automatically.\r\nCheck your VAYRO release channel for newer 2.x builds.",
+                "Quiet Trigger by VAYRO\r\nInstalled Version: 3.0.0\r\n\r\nQuiet Trigger runs 100% locally and never phones home automatically.\r\nCheck your VAYRO release channel for newer 3.x builds.",
                 "Quiet Trigger — Version & Updates",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information
@@ -653,6 +980,35 @@ namespace Vayro.QuietTrigger
         {
             if (_exiting) return;
             _exiting = true;
+
+            try
+            {
+                using (var evExit = EventWaitHandle.OpenExisting(HelperConfig.IpcPrefix + "ResidentExit_v3"))
+                {
+                    evExit.Set();
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_residentProc != null && !_residentProc.HasExited)
+                {
+                    if (!_residentProc.WaitForExit(1500))
+                        _residentProc.Kill();
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_foregroundHook != IntPtr.Zero)
+                {
+                    NativeMethods.UnhookWinEvent(_foregroundHook);
+                    _foregroundHook = IntPtr.Zero;
+                }
+            }
+            catch { }
 
             try
             {
@@ -701,6 +1057,31 @@ namespace Vayro.QuietTrigger
         [STAThread]
         private static int Main(string[] args)
         {
+            string devProfile = GetArgValue(args, "--dev-profile");
+            string ipcPrefix = GetArgValue(args, "--ipc-prefix");
+            string portArg = GetArgValue(args, "--port");
+            if (!string.IsNullOrEmpty(devProfile))
+            {
+                HelperConfig.DevProfileMode = true;
+                HelperConfig.CustomDataDir = devProfile;
+                HelperConfig.DisableHotkey = true; // Never conflict with production hotkeys in dev profile
+                HelperConfig.IpcPrefix = !string.IsNullOrEmpty(ipcPrefix) ? ipcPrefix : @"Local\VAYRO_QuietTrigger_DEV_";
+            }
+            else if (!string.IsNullOrEmpty(ipcPrefix))
+            {
+                HelperConfig.IpcPrefix = ipcPrefix;
+            }
+            int parsedPort;
+            if (!string.IsNullOrEmpty(portArg) && int.TryParse(portArg, out parsedPort) && parsedPort >= 1024 && parsedPort <= 65535)
+            {
+                HelperConfig.BridgePort = parsedPort;
+            }
+            if (HasArg(args, "--no-hotkey"))
+            {
+                HelperConfig.DisableHotkey = true;
+            }
+
+            string mutexName = HelperConfig.IpcPrefix + "Helper_v1";
             bool wantsStop = HasArg(args, "--stop");
             bool wantsOpen = HasArg(args, "--open");
             bool wantsStudio = HasArg(args, "--studio");
@@ -708,12 +1089,12 @@ namespace Vayro.QuietTrigger
 
             if (wantsStop)
             {
-                SignalExisting(@"Local\VAYRO_QuietTrigger_StopEvent");
+                SignalExisting(HelperConfig.IpcPrefix + "StopEvent");
                 // Give running helper up to 3s to release Mutex cleanly
                 for (int i = 0; i < 30; i++)
                 {
                     bool free;
-                    using (var testMtx = new Mutex(true, MutexName, out free))
+                    using (var testMtx = new Mutex(true, mutexName, out free))
                     {
                         if (free) { testMtx.ReleaseMutex(); break; }
                     }
@@ -723,13 +1104,13 @@ namespace Vayro.QuietTrigger
             }
 
             bool createdNew;
-            using (var mutex = new Mutex(true, MutexName, out createdNew))
+            using (var mutex = KernelAclHelper.CreateCurrentUserMutex(mutexName, out createdNew))
             {
                 if (!createdNew)
                 {
-                    if (wantsStudio) SignalExisting(@"Local\VAYRO_QuietTrigger_StudioEvent");
-                    else if (wantsSettings) SignalExisting(@"Local\VAYRO_QuietTrigger_SettingsEvent");
-                    else if (wantsOpen || args.Length == 0) SignalExisting(@"Local\VAYRO_QuietTrigger_OpenEvent");
+                    if (wantsStudio) SignalExisting(HelperConfig.IpcPrefix + "StudioEvent");
+                    else if (wantsSettings) SignalExisting(HelperConfig.IpcPrefix + "SettingsEvent");
+                    else if (wantsOpen || args.Length == 0) SignalExisting(HelperConfig.IpcPrefix + "OpenEvent");
                     return 0;
                 }
 
@@ -742,15 +1123,15 @@ namespace Vayro.QuietTrigger
                     if (wantsOpen)
                     {
                         host.Shown += (s, e) => { };
-                        SignalExisting(@"Local\VAYRO_QuietTrigger_OpenEvent");
+                        SignalExisting(HelperConfig.IpcPrefix + "OpenEvent");
                     }
                     else if (wantsStudio)
                     {
-                        SignalExisting(@"Local\VAYRO_QuietTrigger_StudioEvent");
+                        SignalExisting(HelperConfig.IpcPrefix + "StudioEvent");
                     }
                     else if (wantsSettings)
                     {
-                        SignalExisting(@"Local\VAYRO_QuietTrigger_SettingsEvent");
+                        SignalExisting(HelperConfig.IpcPrefix + "SettingsEvent");
                     }
                     Application.Run(host);
                 }
@@ -758,6 +1139,15 @@ namespace Vayro.QuietTrigger
                 try { mutex.ReleaseMutex(); } catch { }
             }
             return 0;
+        }
+
+        private static string GetArgValue(string[] args, string flag)
+        {
+            for (int i = 0; i < args.Length - 1; i++)
+            {
+                if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase)) return args[i + 1];
+            }
+            return null;
         }
 
         private static bool HasArg(string[] args, string flag)

@@ -33,10 +33,12 @@ Write-Host "[2/5] Building official Adobe Photoshop UXP .ccx into $resolvedOut .
 node (Join-Path $rootDir "scripts\build\build-ccx.js") --out-dir "$resolvedOut"
 if ($LASTEXITCODE -ne 0) { throw "build-ccx.js failed" }
 
-# 3. Compile native silent Windows Helper EXE
-Write-Host "[3/5] Compiling QuietTriggerHelper.exe..."
+# 3. Compile native silent Windows Helper EXE & Resident C# WPF Palette EXE
+Write-Host "[3/5] Compiling QuietTriggerHelper.exe & QuietTriggerResident.exe..."
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootDir "scripts\build\build-helper.ps1")
 if ($LASTEXITCODE -ne 0) { throw "build-helper.ps1 failed" }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $rootDir "scripts\build\build-resident.ps1")
+if ($LASTEXITCODE -ne 0) { throw "build-resident.ps1 failed" }
 
 # 4. Stage portable Node.js runtime into installer\stage\runtime\node.exe (excluded from Git)
 Write-Host "[4/5] Staging portable Node.js runtime..."
