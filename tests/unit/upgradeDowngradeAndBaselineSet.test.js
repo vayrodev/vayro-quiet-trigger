@@ -6,6 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
 const { createDefaultRegistry } = require('../../photoshop-plugin/src/commands/index.js');
@@ -18,7 +19,13 @@ const { setMockEnv } = require('../../photoshop-plugin/src/core/psEnv.js');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 test('RC1 Ground Rule: All 98 historical v2.2.0 command IDs are preserved by exact set comparison (not count alone)', () => {
-  // Resolve available public or local baseline commit containing the 98 historical commands
+  // Load verified 98-command baseline fixture (works in shallow clones & source archives)
+  const baselineFixturePath = path.join(REPO_ROOT, 'tests', 'fixtures', 'baseline-98-command-ids.json');
+  const baselineFixture = JSON.parse(fs.readFileSync(baselineFixturePath, 'utf8'));
+  const historicalIds = new Set(baselineFixture.commandIds);
+  assert.equal(historicalIds.size, 98, `Expected 98 historical IDs in fixture, found ${historicalIds.size}`);
+
+  // When full Git history is present, also cross-check directly against the baseline commit
   let baselineRef = null;
   for (const candidate of ['1aa9f72', 'fbab544', 'HEAD~1']) {
     try {
@@ -27,28 +34,28 @@ test('RC1 Ground Rule: All 98 historical v2.2.0 command IDs are preserved by exa
       break;
     } catch (_) {}
   }
-  assert.ok(baselineRef, 'Expected a baseline commit in git history for 98-command set comparison');
-
-  const baselineFiles = [
-    'photoshop-plugin/src/commands/tools.js',
-    'photoshop-plugin/src/commands/filters.js',
-    'photoshop-plugin/src/commands/adjustments.js',
-    'photoshop-plugin/src/commands/layers.js',
-    'photoshop-plugin/src/commands/selections.js',
-    'photoshop-plugin/src/commands/document.js',
-    'photoshop-plugin/src/commands/view.js',
-    'photoshop-plugin/src/commands/export.js',
-  ];
-  const historicalIds = new Set();
-  for (const rel of baselineFiles) {
-    const content = execFileSync('git', ['show', `${baselineRef}:${rel}`], { cwd: REPO_ROOT, encoding: 'utf8' });
-    const re = /\bid:\s*['"]([a-zA-Z0-9._-]+)['"]/g;
-    let m;
-    while ((m = re.exec(content)) !== null) {
-      historicalIds.add(m[1]);
+  if (baselineRef) {
+    const baselineFiles = [
+      'photoshop-plugin/src/commands/tools.js',
+      'photoshop-plugin/src/commands/filters.js',
+      'photoshop-plugin/src/commands/adjustments.js',
+      'photoshop-plugin/src/commands/layers.js',
+      'photoshop-plugin/src/commands/selections.js',
+      'photoshop-plugin/src/commands/document.js',
+      'photoshop-plugin/src/commands/view.js',
+      'photoshop-plugin/src/commands/export.js',
+    ];
+    const gitIds = new Set();
+    for (const rel of baselineFiles) {
+      const content = execFileSync('git', ['show', `${baselineRef}:${rel}`], { cwd: REPO_ROOT, encoding: 'utf8' });
+      const re = /\bid:\s*['"]([a-zA-Z0-9._-]+)['"]/g;
+      let m;
+      while ((m = re.exec(content)) !== null) {
+        gitIds.add(m[1]);
+      }
     }
+    assert.deepEqual([...gitIds].sort(), [...historicalIds].sort(), `Baseline fixture must match git history (${baselineRef})`);
   }
-  assert.equal(historicalIds.size, 98, `Expected 98 historical IDs in baseline ${baselineRef}, found ${historicalIds.size}`);
 
   const currentIds = new Set(createDefaultRegistry().getAll().map((c) => c.id));
   const missing = [...historicalIds].filter((id) => !currentIds.has(id));
